@@ -21,7 +21,25 @@ on:
     tags: ["v*"]
 
 jobs:
+  # Never publish a release that does not pass its own tests.
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[server,pdf,dev]"
+      - run: ruff check airouter tests
+      - run: pytest --ignore=tests/test_ui_smoke.py
+      - name: Tag matches the version in pyproject.toml
+        run: |
+          V=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          [ "v$V" = "${GITHUB_REF_NAME}" ] || { echo "::error::tag ${GITHUB_REF_NAME} != pyproject version v$V"; exit 1; }
+          grep -q "^## \[$V\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $V"; exit 1; }
+
   build-and-publish:
+    needs: verify
     runs-on: ubuntu-latest
     environment: pypi          # create this environment in your repo settings
     permissions:
@@ -98,3 +116,26 @@ jobs:
           path: |
             dist/
             SHA256SUMS.txt
+
+  github-release:
+    needs: build-and-publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Release notes from CHANGELOG.md
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          awk -v v="$V" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md" > notes.md
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz dist/SHA256SUMS.txt \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag

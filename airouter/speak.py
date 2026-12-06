@@ -22,13 +22,15 @@ from typing import Optional
 
 import requests
 
-from .limiter import day_of
+from .convert import ensure_wav, maybe_convert
+from .limiter import KIND_BAD_REQUEST, day_of
 from .ratelimit import parse_retry_after
+from .voices import VoiceNotFoundError, call_speak_elevenlabs, is_elevenlabs, voice_candidates
 from .types import (
     CATEGORY_TTS,
     DEFAULT_TENANT_ID,
     Attempt,
-    ErrBadRequest,
+    BadRequestError,
     ErrTenantDisabled,
     ErrUnknownTenant,
     ExhaustedError,
@@ -36,7 +38,6 @@ from .types import (
     ProviderConfig,
     SpeakRequest,
     SpeakResponse,
-    TenantLimitError,
     truncate,
 )
 
@@ -152,13 +153,26 @@ def _call_speak_gemini(r, p: ProviderConfig, req: SpeakRequest, voice: str, fmt:
     except Exception as e:
         return b"", "", fmt, voice, ValueError(f"bad base64 in gemini TTS response: {e}")
     ct = inline.get("mimeType") or "audio/wav"
-    # Gemini unary always returns WAV (PCM 24kHz mono with RIFF header).
+    # Gemini answers with raw 16-bit PCM and no header (audio/L16;codec=pcm;rate=24000): wrap it in
+    # a WAV header so players and ffmpeg can open it. Anything with a header is left alone.
+    audio, ct = ensure_wav(audio, ct)
     return audio, ct, "wav", voice, None
 
 
+def _is_groq(p: ProviderConfig) -> bool:
+    return "api.groq.com" in p.base_url
+
+
 def _call_speak(r, p: ProviderConfig, req: SpeakRequest):
+    """Send one TTS request to one provider. Returns ``(audio, content_type, format, voice, error)``."""
     voice = req.voice or _default_voice(p)
-    fmt = req.format or "wav"
+    fmt = (req.format or "").strip().lower() or "wav"
+    # Groq's TTS only returns WAV. If the caller wants mp3/opus we ask for WAV and speak() converts
+    # it afterwards (needs ffmpeg). Sending "mp3" to Groq would be rejected with HTTP 400.
+    if _is_groq(p):
+        fmt = "wav"
+    if is_elevenlabs(p):
+        return call_speak_elevenlabs(r, p, req, fmt)
     if "generativelanguage.googleapis.com" in p.base_url:
         return _call_speak_gemini(r, p, req, voice, fmt)
     return _call_speak_openai(r, p, req, voice, fmt)
@@ -166,7 +180,7 @@ def _call_speak(r, p: ProviderConfig, req: SpeakRequest):
 
 def speak(r, req: SpeakRequest) -> SpeakResponse:
     """Synthesize speech from text. Picks a TTS provider, sends the request, fails over on errors."""
-    from .limiter import classify_failure, observe_rate_headers
+    from .limiter import observe_rate_headers
     from .router import Request
     start = r.now()
     if not req.tenant_id:
@@ -178,34 +192,36 @@ def speak(r, req: SpeakRequest) -> SpeakResponse:
         raise ErrUnknownTenant()
     if tenant.disabled:
         raise ErrTenantDisabled()
-    if tenant.daily_request_limit > 0:
-        import datetime as _dt
-        from .limiter import loc_for
-        loc = loc_for(tenant.tz)
-        day = _dt.datetime.fromtimestamp(start, loc).strftime("%Y-%m-%d")
-        used = r.store.tenant_day_usage(tenant.id, day)
-        if used >= tenant.daily_request_limit:
-            now = _dt.datetime.fromtimestamp(start, loc)
-            next_midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + _dt.timedelta(days=1)
-            raise TenantLimitError((next_midnight - now).total_seconds())
+    own_only, cap_err = r._cap_gate(tenant, start)
 
     cands = r._candidates(Request(tenant_id=req.tenant_id, provider=req.provider, category=CATEGORY_TTS))
+    if own_only:
+        from .router import only_own
+        cands = only_own(cands)
+        if not cands:
+            assert cap_err is not None
+            raise cap_err
+    cands = voice_candidates(r, req, cands)  # only providers that can really speak this voice
     if not cands:
         raise RuntimeError("airouter: no TTS providers configured (run `airouter bootstrap -category tts`)")
 
     attempts: list[Attempt] = []
     failed: set[int] = set()
-    deadline = start + r.max_wait
+    deadline = start + (req.max_wait or r.max_wait)
+    last_voice_err: Optional[VoiceNotFoundError] = None  # set while every failure so far was "voice not found"
+    other_failure = False
 
     while True:
         now = r.now()
         picked = None
         min_wait = float("inf")
         reasons: dict[str, str] = {}
+        remaining = 0  # candidates not yet tried
 
         for c in cands:
             if c.cfg.id in failed:
                 continue
+            remaining += 1
             if not c.cfg.has_key():
                 reasons[c.cfg.name] = f"no API key (set ${c.cfg.api_key_env})"
                 continue
@@ -218,6 +234,11 @@ def speak(r, req: SpeakRequest) -> SpeakResponse:
                 min_wait = wait
 
         if picked is None:
+            if last_voice_err is not None and not other_failure and attempts:
+                raise last_voice_err  # the voice is wrong; waiting would not help
+            if remaining == 0 and attempts:  # every provider was tried and failed: say why, do not claim "limited"
+                from .router import _all_failed
+                raise _all_failed(attempts)
             if (now + min_wait) > deadline or now > start + r.request_timeout:
                 if min_wait == float("inf"):
                     min_wait = 3600
@@ -236,7 +257,11 @@ def speak(r, req: SpeakRequest) -> SpeakResponse:
         except Exception:
             pass
         if err is None:
+            # The caller may want mp3 or opus while the provider returned WAV (needs ffmpeg; without
+            # it the original audio is returned and SpeakResponse.format says what it really is).
+            audio, ct, fmt = maybe_convert(audio, ct, fmt, req.format)
             out = SpeakResponse(
+                own=bool(picked.cfg.tenant_id),
                 audio=audio,
                 content_type=ct,
                 format=fmt,
@@ -249,18 +274,18 @@ def speak(r, req: SpeakRequest) -> SpeakResponse:
             return out
         if now > start + r.request_timeout:
             raise TimeoutError("airouter: request timed out")
-        classify_failure(err=err, cfg=picked.cfg, state=picked.state, now=now, logf=r.logf)
-        if picked.state.dead_until > now:
-            try:
-                r.store.set_pause(picked.cfg.id, picked.state.dead_until, picked.state.dead_reason)
-            except Exception:
-                pass
+        if isinstance(err, VoiceNotFoundError):  # a wrong voice is the caller's mistake, not the provider's
+            last_voice_err = err
+            attempts.append(Attempt(provider=picked.cfg.name, error=str(err)))
+            failed.add(picked.cfg.id)
+            continue
         observe_rate_headers(
             headers=getattr(err, "headers", None), base_url=picked.cfg.base_url,
             state=picked.state, cfg=picked.cfg, now=now, store=r.store, logf=r.logf,
         )
-        attempts.append(Attempt(provider=picked.cfg.name, error=str(err)))
-        failed.add(picked.cfg.id)
+        kind, _status = r._record_failure(picked, err, now, attempts, failed)
+        if kind != KIND_BAD_REQUEST:  # a 400 is the request's fault (e.g. a voice this provider does not know)
+            other_failure = True
 
 
 __all__ = ["speak"]

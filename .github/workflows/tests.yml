@@ -1,28 +1,118 @@
-name: tests
+name: CI
 
 on:
   push:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  lint:
+    name: Lint, docs and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[server,dev]"
+      - name: Ruff
+        run: ruff check airouter tests
+      - name: docs/index.html and openapi.json are up to date
+        run: |
+          python docs/tools/build_docs.py
+          git diff --exit-code docs/index.html docs/openapi.json || {
+            echo "::error::docs are stale. Run 'python docs/tools/build_docs.py' and commit."; exit 1; }
+      - name: Build sdist + wheel and check them
+        run: |
+          python -m build
+          python -m twine check dist/*
+      - name: Wheel works from a clean virtualenv (UI and py.typed are bundled)
+        run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install "$(ls dist/*.whl)[server]"
+          cd /tmp
+          /tmp/clean/bin/airouter version
+          /tmp/clean/bin/python - <<'PY'
+          import importlib.resources as r
+          assert r.files("airouter").joinpath("web/index.html").is_file(), "web UI missing from the wheel"
+          assert r.files("airouter").joinpath("py.typed").is_file(), "py.typed missing from the wheel"
+          from airouter.server import new_handler
+          PY
+
   test:
+    name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e .[server,dev]
-      - name: Smoke tests
+          pip install -e ".[server,pdf,dev]"
+          npm install --prefix tests/ui --no-audit --no-fund   # jsdom, for the web UI smoke test
+      - name: Tests with coverage
+        run: pytest --cov --cov-report=term --cov-report=xml
+      - name: Script-style smoke tests
         run: |
           python tests/test_e2e_generate.py
           python tests/test_e2e_failover.py
           python tests/test_server_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: matrix.python-version == '3.12'
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 14
+
+  test-os:
+    name: Tests (${{ matrix.os }}, experimental)
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true      # Linux is the supported platform; these report problems early
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[server,dev]"
+      - run: pytest -x --ignore=tests/test_ui_smoke.py --ignore=tests/test_multiprocess.py
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t airouter-py:ci .
+      - name: Smoke test the container
+        run: |
+          docker run -d --name air -p 8080:8080 -e AIROUTER_SECRET=ci-secret airouter-py:ci
+          for i in $(seq 1 30); do curl -fs localhost:8080/healthz && break; sleep 1; done
+          curl -fs localhost:8080/healthz
+          curl -fs localhost:8080/ | grep -qi "airouter"
+          docker exec air airouter version
+          docker exec air sh -c 'command -v pdftotext && command -v ffmpeg'
+          docker rm -f air

@@ -19,7 +19,6 @@ from typing import Any, Callable, Optional
 import requests
 
 from . import preset as _preset
-from . import store as _store
 from .limiter import (
     BadResponseError,
     DEFAULT_AUDIO_SEC_GUESS,
@@ -33,8 +32,13 @@ from .limiter import (
     observe_rate_headers,
     until_reset,
 )
-from .ratelimit import parse_retry_after
-from .store import Store, new_api_key, hash_key
+from . import router_history as _hist
+from . import caps as _caps_mod
+from . import voices as _voices_mod
+from . import overview as _overview_mod
+from .attach import new_attach_set
+from .router_history import HistoryOptions, HistState
+from .store import Store
 from .types import (
     CATEGORY_TEXT,
     DEFAULT_TENANT_ID,
@@ -42,11 +46,9 @@ from .types import (
     AllFailedError,
     Attempt,
     BadRequestError,
-    ErrBadRequest,
     ErrNoProviders,
     ErrTenantDisabled,
     ErrTimeout,
-    ErrUnauthorized,
     ErrUnknownTenant,
     ExhaustedError,
     HTTPError,
@@ -56,7 +58,6 @@ from .types import (
     Response,
     Tenant,
     TenantLimitError,
-    truncate,
 )
 
 # ---------------------------------------------------------------------------
@@ -80,6 +81,8 @@ class Options:
     now: Callable[[], float] = field(default_factory=lambda: time.time)  # type: ignore[assignment]
     refresh_every: float = 5.0      # how often provider configs are re-read from the Store
     logf: Optional[Callable[..., None]] = None
+    # Saves every request and its result in the database (see HistoryOptions). Off by default in the library.
+    history: HistoryOptions = field(default_factory=HistoryOptions)
 
 
 # We can't use a dataclass default for `now` because time.time is callable.
@@ -115,7 +118,11 @@ class TenantPolicy:
     allow_custom_base_url: bool = False
     max_providers: int = 100
     block_ollama: bool = False
-
+    # Lets tenants clone voices inside the SHARED ElevenLabs account. Off by default: a clone uses a
+    # paid voice slot of the operator, so tenants normally clone with their own ElevenLabs key.
+    # The "default" tenant (CLI / embedded use) is always allowed.
+    allow_shared_voice_clone: bool = False
+    max_cloned_voices: int = 10  # per tenant
 
 # ---------------------------------------------------------------------------
 # Router
@@ -150,6 +157,9 @@ class Router:
         if "://" not in self.ollama_url:
             self.ollama_url = "http://" + self.ollama_url
         self.logf: Callable[..., None] = o.logf or (lambda *a, **kw: None)
+        self._hist = HistState(o.history)
+        self._vcache = _voices_mod.VoiceCache()
+        self._caps = _caps_mod.CapState()  # learned capability refusals and discovery attempts
 
         self._mu = threading.RLock()
         self._cands: list[Candidate] = []
@@ -206,6 +216,46 @@ class Router:
             c.cfg.id,
         ))
         return out
+
+    # ---- tenant cap gate -------------------------------------------------
+    def _cap_gate(self, tenant: Tenant, start: float) -> tuple[bool, Optional[TenantLimitError]]:
+        """Apply a tenant's daily request cap. generate, speak and transcribe all call it.
+
+        * Normal cap: when used up, raises :class:`TenantLimitError`.
+        * Pool-only cap (``Tenant.pool_only_cap``): only shared-pool answers count. When used
+          up it returns ``(True, err)``; the caller keeps going but may only use the tenant's
+          own providers (see :func:`only_own`).
+        """
+        if tenant.daily_request_limit <= 0:
+            return False, None
+        import datetime as _dt
+        loc = loc_for(tenant.tz)
+        now = _dt.datetime.fromtimestamp(start, loc)
+        day = now.strftime("%Y-%m-%d")
+        used = (self.store.tenant_pool_day_usage if tenant.pool_only_cap else self.store.tenant_day_usage)(tenant.id, day)
+        if used < tenant.daily_request_limit:
+            return False, None
+        next_midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + _dt.timedelta(days=1)
+        err = TenantLimitError((next_midnight - now).total_seconds())
+        if not tenant.pool_only_cap:
+            raise err
+        return True, err
+
+    def _record_failure(self, picked: "Candidate", err: Exception, now: float,
+                        attempts: list[Attempt], failed: set[int]) -> tuple[str, int]:
+        """Classify an upstream failure, apply the cooldown, persist long pauses and record the attempt.
+
+        Shared by generate, speak, transcribe and embed.
+        """
+        kind, status = classify_failure(err=err, cfg=picked.cfg, state=picked.state, now=now, logf=self.logf)
+        if picked.state.dead_until > now:  # persist long pauses so other processes / restarts respect them
+            try:
+                self.store.set_pause(picked.cfg.id, picked.state.dead_until, picked.state.dead_reason)
+            except Exception:  # noqa: BLE001
+                pass
+        attempts.append(Attempt(provider=picked.cfg.name, error=str(err), status=status, kind=kind))
+        failed.add(picked.cfg.id)
+        return kind, status
 
     # ---- hydrate / acquire ----------------------------------------------
     def _hydrate(self, p: ProviderConfig, st: ProviderState, now: float) -> None:
@@ -289,7 +339,14 @@ class Router:
 
     # ---- generate --------------------------------------------------------
     def generate(self, req: Request) -> Response:
-        """Pick the best available provider, send the request, fail over on errors."""
+        """Send a prompt to the best available provider, failing over on errors and limits.
+
+        With history on, the request and its answer are saved (see :class:`HistoryOptions`),
+        and ``Request.history_turns`` can bring earlier turns of a conversation back as context.
+        """
+        return _hist.generate_with_history(self, req)
+
+    def _generate(self, req: Request) -> Response:
         start = self.now()
         if not req.tenant_id:
             req.tenant_id = DEFAULT_TENANT_ID
@@ -298,23 +355,23 @@ class Router:
             raise ErrUnknownTenant()
         if tenant.disabled:
             raise ErrTenantDisabled()
-        if tenant.daily_request_limit > 0:
-            loc = loc_for(tenant.tz)
-            import datetime as _dt
-            day = _dt.datetime.fromtimestamp(start, loc).strftime("%Y-%m-%d")
-            used = self.store.tenant_day_usage(tenant.id, day)
-            if used >= tenant.daily_request_limit:
-                now = _dt.datetime.fromtimestamp(start, loc)
-                next_midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + _dt.timedelta(days=1)
-                raise TenantLimitError((next_midnight - now).total_seconds())
+        own_only, cap_err = self._cap_gate(tenant, start)
         msgs = _build_messages(req)
         cands = self._candidates(req)
+        if own_only:
+            cands = only_own(cands)
+            if not cands:
+                assert cap_err is not None
+                raise cap_err  # nothing of the tenant's own to fall back on
+        aset = new_attach_set(msgs)
+        if aset.has() and cands:  # only models that can take the files, best fit first
+            cands = _caps_mod.filter_by_attachments(self, cands, aset, req.attach_mode, start)
         if not cands:
             raise ErrNoProviders()
 
         attempts: list[Attempt] = []
         failed: set[int] = set()
-        deadline = start + self.max_wait
+        deadline = start + (req.max_wait or self.max_wait)
         request_deadline = start + self.request_timeout
 
         while True:
@@ -355,7 +412,7 @@ class Router:
                 time.sleep(min(min_wait + 0.02, deadline - now))
                 continue
 
-            text, tokens, hdr, err = self._call_provider(picked.cfg, msgs, req)
+            text, tokens, hdr, handled, err = self._call_provider(picked.cfg, msgs, req, aset)
             out: Optional[Response] = None
             if err is None:
                 out = Response(
@@ -363,6 +420,8 @@ class Router:
                     provider=picked.cfg.name,
                     model=picked.cfg.model,
                     tokens=tokens,
+                    own=bool(picked.cfg.tenant_id),
+                    attachments=handled,
                 )
                 if req.json:
                     j, ok = _extract_json(text)
@@ -389,6 +448,17 @@ class Router:
                 return out
             if now > request_deadline:
                 raise ErrTimeout()
+            if aset.has() and _caps_mod.attachment_refusal(err):
+                # The model cannot take a kind of file we sent it natively. Remember that for a few
+                # hours and try the next model; this is not an outage, so the provider is not punished.
+                sent = [_caps_mod.cap_for(h.kind) for h in handled if h.handling == "native"]
+                if sent:
+                    _caps_mod.learn_unsupported(self, picked.cfg.id, sent, now)
+                    attempts.append(Attempt(provider=picked.cfg.name, error=str(err),
+                                            status=err.code if isinstance(err, HTTPError) else 0,
+                                            kind=_caps_mod.KIND_UNSUPPORTED_INPUT))
+                    failed.add(picked.cfg.id)
+                    continue
             kind, status = classify_failure(
                 err=err, cfg=picked.cfg, state=picked.state, now=now, logf=self.logf
             )
@@ -403,17 +473,80 @@ class Router:
 
     # ---- speak -----------------------------------------------------------
     def speak(self, req) -> "Any":
-        """Forward to the speak module. Implemented in :mod:`airouter.speak`."""
+        """Text to audio. With history on, the text and voice are saved (never the audio)."""
+        return _hist.speak_with_history(self, req)
+
+    def _speak(self, req) -> "Any":
         from .speak import speak as _speak
         return _speak(self, req)
 
     # ---- transcribe ------------------------------------------------------
     def transcribe(self, req) -> "Any":
-        """Forward to the transcribe module. Implemented in :mod:`airouter.transcribe`."""
+        """Audio to text. With history on, file name, size and transcript are saved (never the audio)."""
+        return _hist.transcribe_with_history(self, req)
+
+    def _transcribe(self, req) -> "Any":
         from .transcribe import transcribe as _transcribe
         return _transcribe(self, req)
 
+    # ---- embed -----------------------------------------------------------
+    def embed(self, req) -> "Any":
+        """Texts to vectors. With history on, only counts are saved (not texts or vectors)."""
+        return _hist.embed_with_history(self, req)
+
+    def _embed(self, req) -> "Any":
+        from .embed import embed as _embed
+        return _embed(self, req)
+
+    # ---- voices (ElevenLabs) ---------------------------------------------
+    def list_voices(self, tenant_id: str = "", provider: str = "", search: str = ""):
+        """Voices this tenant can speak (never another tenant's clones)."""
+        return _voices_mod.list_voices(self, tenant_id, provider, search)
+
+    def clone_voice(self, req):
+        """Instant Voice Cloning; the caller must set ``consent_confirmed``."""
+        return _voices_mod.clone_voice(self, req)
+
+    def delete_voice(self, tenant_id: str, voice_id: str) -> None:
+        return _voices_mod.delete_voice(self, tenant_id, voice_id)
+
+    def share_voice(self, tenant_id: str, voice_id: str, shared: bool) -> None:
+        return _voices_mod.share_voice(self, tenant_id, voice_id, shared)
+
+    # ---- history ---------------------------------------------------------
+    def history_enabled(self) -> bool:
+        return self._hist.opts.enabled
+
+    def list_history(self, q):
+        return _hist.list_history(self, q)
+
+    def get_history(self, tenant_id: str, id: str):
+        return _hist.get_history(self, tenant_id, id)
+
+    def delete_history(self, tenant_id: str, d):
+        return _hist.delete_history(self, tenant_id, d)
+
+    def conversations(self, tenant_id: str = "", limit: int = 0):
+        return _hist.conversations(self, tenant_id, limit)
+
+    def conversation(self, tenant_id: str, id: str):
+        return _hist.conversation(self, tenant_id, id)
+
+    def purge_history(self, older_than: float) -> int:
+        return _hist.purge_history(self, older_than)
+
+    def set_tenant_history(self, tenant_id: str, enabled: bool) -> None:
+        return _hist.set_tenant_history(self, tenant_id, enabled)
+
     # ---- admin (forward decls; impl in router_admin.py) -----------------
+    def tenant_overview(self, tenant_id: str = ""):
+        """Cap, usage and live provider state of one tenant in one call (for dashboards)."""
+        return _overview_mod.tenant_overview(self, tenant_id)
+
+    def update_tenant_cap(self, id: str, daily_limit: int, pool_only: bool, disabled: bool) -> Tenant:
+        """Change a tenant's daily request cap, what it counts (pool_only), or disable it."""
+        return _overview_mod.update_tenant_cap(self, id, daily_limit, pool_only, disabled)
+
     def create_tenant(self, t: Tenant) -> tuple[Tenant, str]:
         from .router_admin import create_tenant as _ct
         return _ct(self, t)
@@ -518,9 +651,37 @@ class Router:
         return _ao(self, tenant_id, models)
 
     # ---- single upstream call (forward decl; impl in router_client.py) --
-    def _call_provider(self, p: ProviderConfig, msgs: list[Message], req: Request):
+    def _call_provider(self, p: ProviderConfig, msgs: list[Message], req: Request, aset=None):
         from .router_client import call_provider
-        return call_provider(self, p, msgs, req)
+        return call_provider(self, p, msgs, req, aset)
+
+    # ---- capabilities ----------------------------------------------------
+    def set_provider_caps(self, id: int, caps: list[str]) -> None:
+        """Set a model's capabilities by hand (never overwritten by discovery); [] means text only."""
+        return _caps_mod.set_provider_caps(self, id, caps)
+
+    def reset_provider_caps(self, id: int) -> None:
+        """Go back to automatic capabilities (built-in guess or discovery)."""
+        return _caps_mod.reset_provider_caps(self, id)
+
+    def discover_caps(self, id: int, force: bool = False) -> tuple[list[str], str]:
+        """Ask the provider what the model can take and save it. Returns ``(caps, source)``."""
+        return _caps_mod.discover_provider_caps(self, id, force)
+
+    def set_tenant_provider_caps(self, tenant_id: str, id: int, caps: list[str]) -> None:
+        from .router_tenantprov import _owned_provider
+        _owned_provider(self, tenant_id, id)
+        return self.set_provider_caps(id, caps)
+
+    def reset_tenant_provider_caps(self, tenant_id: str, id: int) -> None:
+        from .router_tenantprov import _owned_provider
+        _owned_provider(self, tenant_id, id)
+        return self.reset_provider_caps(id)
+
+    def discover_tenant_caps(self, tenant_id: str, id: int, force: bool = False) -> tuple[list[str], str]:
+        from .router_tenantprov import _owned_provider
+        _owned_provider(self, tenant_id, id)
+        return self.discover_caps(id, force)
 
 
 # ---------------------------------------------------------------------------
@@ -553,6 +714,11 @@ class TenantLimits:
 # ---------------------------------------------------------------------------
 
 
+def only_own(cands: list[Candidate]) -> list[Candidate]:
+    """Keep only the tenant's own providers."""
+    return [c for c in cands if c.cfg.tenant_id]
+
+
 def _build_messages(req: Request) -> list[Message]:
     msgs: list[Message] = []
     if req.system:
@@ -563,6 +729,11 @@ def _build_messages(req: Request) -> list[Message]:
         msgs.append(Message(role="user", content=req.prompt))
     if not any(m.role == "user" for m in msgs):
         raise BadRequestError("a prompt or at least one user message is required")
+    if req.attachments:  # Request.attachments belong to the last user message
+        for i in range(len(msgs) - 1, -1, -1):
+            if msgs[i].role == "user":
+                msgs[i] = Message(msgs[i].role, msgs[i].content, list(msgs[i].attachments) + list(req.attachments))
+                break
     return msgs
 
 
@@ -608,6 +779,8 @@ def new(o: Options) -> Router:
 
 
 __all__ = [
+    "HistoryOptions",
+    "only_own",
     "Router",
     "Options",
     "TenantPolicy",

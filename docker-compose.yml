@@ -1,0 +1,18 @@
+# docker compose up -d     ->  http://localhost:8080  (web UI at /, OpenAI API at /v1)
+services:
+  airouter:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data        # SQLite DB + encrypted provider keys persist here
+    environment:
+      # REQUIRED: generate once with `openssl rand -hex 32` and keep it safe. Losing it makes stored keys unreadable.
+      AIROUTER_SECRET: ${AIROUTER_SECRET:?set AIROUTER_SECRET}
+      AIROUTER_ADMIN_TOKEN: ${AIROUTER_ADMIN_TOKEN:-}     # enables the admin API and the Admin tab
+      AIROUTER_CORS: ${AIROUTER_CORS:-}                   # allowed browser origins
+      AIROUTER_HISTORY: ${AIROUTER_HISTORY:-on}           # off = do not save requests and answers
+      AIROUTER_HISTORY_RETENTION: ${AIROUTER_HISTORY_RETENTION:-}   # e.g. 90d
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    restart: unless-stopped

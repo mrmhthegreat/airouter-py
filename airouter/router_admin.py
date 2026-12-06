@@ -5,13 +5,11 @@ Python port of ``pkg/router/admin.go``.
 from __future__ import annotations
 
 import time
-from typing import Optional
 
 from . import preset as _preset
 from .limiter import day_of
 from .store import new_api_key, hash_key
 from .types import (
-    DEFAULT_TENANT_ID,
     ErrNotFound,
     ErrTenantDisabled,
     ErrUnauthorized,
@@ -161,7 +159,6 @@ def bootstrap_providers_opts(r, o) -> tuple[list[str], list[str]]:
     ``o.categories`` (defaults to chat-capable text models only).
     Returns the list of names added and skipped (with reasons).
     """
-    from .router import BootstrapOptions
     overwrite, only_preset, categories = o.overwrite, o.preset, o.categories
     # Three cases:
     #   categories == None          -> default = text only (caller said nothing)

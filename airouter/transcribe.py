@@ -14,13 +14,12 @@ Two API shapes are supported:
 """
 from __future__ import annotations
 
-import io
 import time
 from typing import Optional
 
 import requests
 
-from .limiter import classify_failure, day_of, observe_rate_headers
+from .limiter import day_of, observe_rate_headers
 from .ratelimit import parse_retry_after
 from .types import (
     CATEGORY_STT,
@@ -32,7 +31,6 @@ from .types import (
     ExhaustedError,
     HTTPError,
     ProviderConfig,
-    TenantLimitError,
     TranscribeRequest,
     TranscribeResponse,
     truncate,
@@ -301,6 +299,15 @@ def _call_transcribe_gemini(r, p: ProviderConfig, req: TranscribeRequest):
 
 
 def _call_transcribe(r, p: ProviderConfig, req: TranscribeRequest):
+    from .voices import call_transcribe_elevenlabs, is_elevenlabs
+    if is_elevenlabs(p):
+        try:
+            text, lang = call_transcribe_elevenlabs(r, p, req)
+        except Exception as e:  # noqa: BLE001
+            return "", "", e
+        if not text.strip():
+            return "", "", ValueError("empty transcription (no speech detected?)")
+        return text, lang, None
     if "generativelanguage.googleapis.com" in p.base_url:
         return _call_transcribe_gemini(r, p, req)
     return _call_transcribe_openai(r, p, req)
@@ -318,25 +325,22 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
         raise ErrUnknownTenant()
     if tenant.disabled:
         raise ErrTenantDisabled()
-    if tenant.daily_request_limit > 0:
-        import datetime as _dt
-        from .limiter import loc_for
-        loc = loc_for(tenant.tz)
-        day = _dt.datetime.fromtimestamp(start, loc).strftime("%Y-%m-%d")
-        used = r.store.tenant_day_usage(tenant.id, day)
-        if used >= tenant.daily_request_limit:
-            now = _dt.datetime.fromtimestamp(start, loc)
-            next_midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + _dt.timedelta(days=1)
-            raise TenantLimitError((next_midnight - now).total_seconds())
+    own_only, cap_err = r._cap_gate(tenant, start)
 
     from .router import Request
     cands = r._candidates(Request(tenant_id=req.tenant_id, provider=req.provider, category=CATEGORY_STT))
+    if own_only:
+        from .router import only_own
+        cands = only_own(cands)
+        if not cands:
+            assert cap_err is not None
+            raise cap_err
     if not cands:
         raise RuntimeError("airouter: no STT providers configured (run `airouter bootstrap -category stt`)")
 
     attempts: list[Attempt] = []
     failed: set[int] = set()
-    deadline = start + r.max_wait
+    deadline = start + (req.max_wait or r.max_wait)
 
     while True:
         now = r.now()
@@ -378,6 +382,7 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
             pass
         if err is None:
             out = TranscribeResponse(
+                own=bool(picked.cfg.tenant_id),
                 text=text,
                 provider=picked.cfg.name,
                 model=picked.cfg.model,
@@ -388,18 +393,11 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
             return out
         if now > start + r.request_timeout:
             raise TimeoutError("airouter: request timed out")
-        classify_failure(err=err, cfg=picked.cfg, state=picked.state, now=now, logf=r.logf)
-        if picked.state.dead_until > now:
-            try:
-                r.store.set_pause(picked.cfg.id, picked.state.dead_until, picked.state.dead_reason)
-            except Exception:
-                pass
         observe_rate_headers(
             headers=getattr(err, "headers", None), base_url=picked.cfg.base_url,
             state=picked.state, cfg=picked.cfg, now=now, store=r.store, logf=r.logf,
         )
-        attempts.append(Attempt(provider=picked.cfg.name, error=str(err)))
-        failed.add(picked.cfg.id)
+        r._record_failure(picked, err, now, attempts, failed)
 
 
 __all__ = ["transcribe"]

@@ -22,7 +22,7 @@ from typing import Optional
 import requests
 
 from . import preset as _preset
-from .router import TenantLimits, TenantPolicy
+from .router import TenantLimits
 from .types import CATEGORY_TEXT, ErrNotFound, ProviderConfig
 
 MAX_TENANT_WORKERS = 8

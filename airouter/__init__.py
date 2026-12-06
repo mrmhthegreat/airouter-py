@@ -26,6 +26,7 @@ import os
 from typing import Optional
 
 from .router import (
+    HistoryOptions,
     BootstrapOptions,
     Options,
     Router,
@@ -44,8 +45,24 @@ from .store import (
     open_sqlite_store,
 )
 from .types import (
+    Attachment,
+    AttachmentResult,
     Attempt,
     BadRequestError,
+    CloneVoiceRequest,
+    ConversationSummary,
+    EmbedRequest,
+    EmbedResponse,
+    ErrConsentRequired,
+    ErrVoiceCloneNotAllowed,
+    ErrVoiceNotFound,
+    HistoryDelete,
+    HistoryEntry,
+    HistoryQuery,
+    NoCapableProviderError,
+    Voice,
+    VoiceSample,
+    VoiceSettings,
     ErrBadRequest,
     ErrNoProviders,
     ErrNotFound,
@@ -67,9 +84,9 @@ from .types import (
     TranscribeRequest,
     TranscribeResponse,
 )
-from . import preset
+from . import elevenlabs, preset
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"
 
 
 # ---------------------------------------------------------------------------
@@ -99,6 +116,14 @@ class Client:
             "set_tenant_provider_key", "set_tenant_provider_disabled",
             "reset_tenant_provider", "delete_tenant_provider",
             "ollama_models", "add_tenant_ollama", "refresh_providers",
+            # history
+            "list_history", "get_history", "delete_history", "conversations", "conversation",
+            "purge_history", "history_enabled", "set_tenant_history",
+            # embeddings, voices, capabilities, dashboards
+            "embed", "list_voices", "clone_voice", "delete_voice", "share_voice",
+            "set_provider_caps", "reset_provider_caps", "discover_caps",
+            "set_tenant_provider_caps", "reset_tenant_provider_caps", "discover_tenant_caps",
+            "tenant_overview", "update_tenant_cap",
         ):
             setattr(self, name, getattr(r, name))
 
@@ -138,8 +163,8 @@ class Client:
     def _snapshot(self):
         return self.router._snapshot()
 
-    def _call_provider(self, p, msgs, req):
-        return self.router._call_provider(p, msgs, req)
+    def _call_provider(self, p, msgs, req, aset=None):
+        return self.router._call_provider(p, msgs, req, aset)
 
     def close(self) -> None:
         """Release the database."""
@@ -226,6 +251,19 @@ __all__ = [
     "TranscribeResponse",
     "ProviderConfig",
     "Tenant",
+    "HistoryOptions",
+    "Attachment",
+    "AttachmentResult",
+    "EmbedRequest",
+    "EmbedResponse",
+    "Voice",
+    "VoiceSample",
+    "VoiceSettings",
+    "CloneVoiceRequest",
+    "HistoryEntry",
+    "HistoryQuery",
+    "HistoryDelete",
+    "ConversationSummary",
     # errors
     "BadRequestError",
     "ErrBadRequest",
@@ -239,7 +277,12 @@ __all__ = [
     "AllFailedError",
     "HTTPError",
     "TenantLimitError",
+    "NoCapableProviderError",
+    "ErrConsentRequired",
+    "ErrVoiceCloneNotAllowed",
+    "ErrVoiceNotFound",
     # subpackages
     "preset",
+    "elevenlabs",
     "__version__",
 ]

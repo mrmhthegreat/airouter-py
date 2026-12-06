@@ -2,7 +2,7 @@
 
 Three ways to use airouter:
 
-1. **CLI** — `airouter ask "..."`, `airouter serve`, ... (see [CLI_CHEATSHEET.md](CLI_CHEATSHEET.md))
+1. **CLI** — `airouter ask "..."`, `airouter serve`, ... (see [CLI.md](CLI.md))
 2. **Embedded library** — `import airouter` in your own Python code
 3. **HTTP server (mounted or standalone)** — `airouter serve`, or mount the handler inside your own FastAPI / Starlette app
 
@@ -261,3 +261,93 @@ import airouter
 c = airouter.open(airouter.Options(db="airouter.db"))   # library opens the same DB
 print(c.chat("Hi"))                  # sees the same providers, same usage
 ```
+
+---
+
+## Everything else the library can do
+
+All of these are methods on the object returned by `airouter.open(...)` (and on `airouter.router.Router`).
+
+| Method | What it does |
+|--------|--------------|
+| `generate(Request)` | Text (or JSON). `max_wait` waits briefly for a rate-limited provider before failing over. `resp.own` tells you whether the tenant's own key answered. |
+| `speak(SpeakRequest)` | Text to speech. `format` `wav`/`mp3`/`opus`/`pcm`. `voice` by id or name, `voice_settings`, `model` for ElevenLabs. |
+| `transcribe(TranscribeRequest)` | Speech to text: Groq Whisper, Gemini, ElevenLabs Scribe. |
+| `generate` with `attachments=[Attachment(...)]` | Images, PDFs, audio, text and Word files; models are chosen by capability (`set_provider_caps`, `discover_caps`). See [ATTACHMENTS.md](ATTACHMENTS.md). |
+| `list_history` / `get_history` / `delete_history` / `conversations` / `purge_history` / `set_tenant_history` | Saved requests and responses (turn on with `Options(history=HistoryOptions(enabled=True))`; off by default in the library). `Request.conversation_id` and `history_turns` give a conversation memory. See [HISTORY.md](HISTORY.md). |
+| `embed(EmbedRequest)` | Text to vectors with failover. See [EMBEDDINGS.md](EMBEDDINGS.md): set `dimensions` and pin a model. |
+| `create_tenant(Tenant(daily_request_limit=..., pool_only_cap=True))` | Makes a tenant and returns `(tenant, api_key)`; the key is shown once. |
+| `update_tenant_cap(id, daily_limit, pool_only, disabled)` | Change a cap later. Takes effect immediately. |
+| `tenant_overview(id)` | **One call** for a status page: tenant, cap (`used`, `remaining`, `reached`, `resets_in_seconds`), usage per model, live state and reset time of own and shared models. |
+| `list_voices` / `clone_voice` / `delete_voice` / `share_voice` | ElevenLabs voices, scoped per tenant; `share_voice("", id, True)` lets the operator share a voice it cloned with every tenant. See [ELEVENLABS.md](ELEVENLABS.md). |
+| `list_tenant_providers`, `add_tenant_provider`, `update_tenant_limits` | A tenant's own models, keys and limits. |
+
+### Attachments
+
+```python
+from pathlib import Path
+
+resp = c.generate(airouter.Request(
+    prompt="What is in this picture, and what does the report say about it?",
+    attachments=[
+        airouter.Attachment("photo.png", data=Path("photo.png").read_bytes()),
+        airouter.Attachment("report.pdf", data=Path("report.pdf").read_bytes()),
+    ],
+))
+for a in resp.attachments:             # how each file was handled
+    print(a.filename, a.kind, a.handling, a.note)   # e.g. photo.png image native / report.pdf pdf text
+```
+
+If no available model can take a file, `NoCapableProviderError` says which capability is missing
+(`err.needs == ["vision"]`) and why each model was ruled out (`err.reasons`).
+
+### Pool-only caps
+
+`Tenant.pool_only_cap = True` makes `daily_request_limit` count **only answers from the shared
+pool**. Requests answered by the tenant's own keys are free and keep working after the cap is
+reached. It applies to text, speech, transcription and embeddings. When the cap is reached and the
+tenant has no own model for that kind of request, the call raises `TenantLimitError`
+(`.retry_after` seconds until the tenant's midnight).
+
+| Cap | Counts |
+|-----|--------|
+| Normal (`pool_only_cap` off) | **Every attempt**, including failed ones and the tenant's own models. |
+| Pool-only (`pool_only_cap` on) | Only requests the **shared pool served successfully**. Failed attempts and own-key requests are free, so an outage or a failover does not use up a customer's cap. |
+
+Trade-off to know: under a pool-only cap a request that fails on **every** provider costs the tenant
+nothing, so a tenant sending garbage that providers reject is not slowed by the cap (it still uses
+up per-provider minute and daily limits for everybody). Rate-limit abusive tenants in your app.
+
+### Running the router inside an async app
+
+`Router.generate()` and friends are **blocking** calls (they wait for the provider). In an `async`
+framework call them in a worker thread so they never freeze your event loop:
+
+```python
+from starlette.concurrency import run_in_threadpool   # or asyncio.to_thread
+resp = await run_in_threadpool(client.generate, airouter.Request(prompt="hi"))
+```
+
+The bundled server (`airouter serve`, `airouter.server.new_handler`) already does this for you.
+
+### Several processes on one SQLite file
+
+The CLI, the server and your own app can share one database file. The store opens SQLite in **WAL
+mode with a 5 second busy timeout**, and a test (`tests/test_multiprocess.py`) runs 4 processes with
+4 threads each (240 requests) on one file: no "database is locked" errors and the usage counters add
+up exactly. The same test fails with "database is locked" when WAL and the busy timeout are turned off.
+
+What is shared and what is not:
+
+| | Shared across processes? |
+|--|--------------------------|
+| Tenants, providers, keys, voices, history | Yes (database; provider configs are re-read every 5 seconds) |
+| Daily usage counters and tenant caps | Yes (database) |
+| Pauses after a provider error or daily limit | Yes (database) |
+| **Per-minute limit (RPM/TPM) and worker slots** | **No, in each process's memory** |
+
+Because of the last row, N processes together can send up to N times a provider's per-minute limit.
+The provider then answers 429 and airouter fails over and cools down, so requests still succeed, but
+you waste calls. Give each process its own budget (set the provider's `rpm` to the real limit divided
+by the number of processes), or run **one** owner process (the HTTP server) and let the other service
+call it over HTTP.

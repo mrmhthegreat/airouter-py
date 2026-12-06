@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 import requests
@@ -26,7 +26,6 @@ import requests
 from .ratelimit import (
     RateInfo,
     parse_rate_headers,
-    parse_retry_after,
     retry_delay_from_body,
     quota_detail,
 )
@@ -91,7 +90,7 @@ def _is_timeout(err: Exception) -> bool:
 def _is_network_err(err: Exception) -> bool:
     msg = str(err).lower()
     return (
-        isinstance(err, (requests.ConnectionError, requests.ChunkedEncodingError))
+        isinstance(err, (requests.ConnectionError, requests.exceptions.ChunkedEncodingError))
         or "connection" in msg
         or "eof" in msg
         or "no such host" in msg

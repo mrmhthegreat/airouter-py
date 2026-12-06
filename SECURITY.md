@@ -5,8 +5,8 @@
 If you discover a security vulnerability in **airouter-py**, please report
 it **privately** — do **not** open a public GitHub issue.
 
-Email: **airouter-py-security@example.com** (replace with your real address)
-or use GitHub's private vulnerability reporting:
+Use GitHub's private vulnerability reporting (Security tab → *Report a vulnerability*); only the
+maintainers can see it:
 
   <https://github.com/mrmhthegreat/airouter-py/security/advisories/new>
 
@@ -14,7 +14,7 @@ Please include:
 
 1. A description of the issue and its potential impact.
 2. A minimal reproduction (code, HTTP requests, or step-by-step).
-3. The version of airouter-py you tested (`airouter --help` shows it).
+3. The version of airouter-py you tested (`airouter version` shows it).
 4. Whether the issue is in the library, the CLI, the HTTP server, or the
    data layer (SQLite store, encrypted keys, tenant auth).
 
@@ -60,6 +60,21 @@ Out of scope (by design):
 * **SSRF protection**: tenants cannot aim the server at arbitrary URLs
   unless the operator opts in with `serve -allow-tenant-urls`. The upstream
   URL always comes from the preset catalog.
+
+* **Saved history is personal data.** With history on (the default for the CLI and server, off for the
+  library), prompts and answers are stored in the database. File contents, audio and embedding texts or
+  vectors are **never** stored (only name, type, size and a SHA-256 fingerprint). Each tenant can only
+  read and delete its own entries; another tenant's id answers `404`. Opt out per request, per tenant or
+  globally, and set a retention (`AIROUTER_HISTORY_RETENTION=90d`). See `docs/HISTORY.md`.
+* **Attachments never make the server fetch URLs.** Only `data:` URIs and uploaded bytes are accepted;
+  `http(s)` image URLs and `file_id` are refused. File type is detected from the bytes, not the name or
+  declared MIME type. Limits: 10 files, 20 MB each, 40 MB together; `pdftotext` runs with a 30-second
+  limit and an 8 MB output cap.
+* **Voice cloning needs explicit consent** (`consent=true`) and, for tenants, their own ElevenLabs key
+  unless the operator allows cloning in the shared account. A tenant's cloned voices are invisible to
+  other tenants (they answer `404 voice_not_found`).
+* **Blocking provider calls never run on the event loop**, so one slow upstream request cannot make the
+  server (or its health check) unresponsive.
 
 ## Automated scanning
 

@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest an idea or a new provider
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+  - type: dropdown
+    id: parity
+    attributes:
+      label: Does the Go version already have it?
+      description: This project aims for the same API as github.com/mrmhthegreat/airouter.
+      options: ["Yes, and Python is missing it", "No, it is new", "Not sure"]
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Checklist
+      options:
+        - label: This does not rely on creating multiple accounts to multiply a free quota (not supported)
+          required: true

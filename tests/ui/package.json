@@ -1,0 +1,1 @@
+{ "name": "airouter-ui-tests", "private": true, "description": "jsdom harness for the web UI smoke test", "devDependencies": { "jsdom": "^26.0.0" } }

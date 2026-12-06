@@ -1,18 +1,22 @@
 # Documentation
 
 | Document | What it covers |
-|----------|---------------|
-| [API.md](API.md) | Complete HTTP API reference — every endpoint, request body, response body, status codes, curl examples |
-| [index.html](index.html) | Interactive browseable HTML API reference (hosted on GitHub Pages) |
-| [CLI_CHEATSHEET.md](CLI_CHEATSHEET.md) | Every CLI subcommand with flags + copy-paste examples |
-| [EMBEDDED_USAGE.md](EMBEDDED_USAGE.md) | Using airouter as a Python library — chat, TTS, STT, multi-turn, custom Store, error handling |
-| [PUBLISHING.md](PUBLISHING.md) | How to publish new versions to PyPI (publish.sh + GitHub Actions) |
-| [HOSTING.md](HOSTING.md) | How to host the HTML API docs on GitHub Pages (free, 30 seconds) |
+|----------|----------------|
+| [index.html](index.html) | Interactive HTML reference (endpoints, CLI, search), also on GitHub Pages |
+| [API.md](API.md) | The complete HTTP API: every endpoint, request and response body, status codes, curl examples |
+| [openapi.yaml](openapi.yaml) · [swagger.html](swagger.html) | Machine-readable OpenAPI 3 spec and a Swagger UI to try it |
+| [CLI.md](CLI.md) | Every CLI subcommand with flags and copy-paste examples |
+| [EMBEDDED_USAGE.md](EMBEDDED_USAGE.md) | Using airouter as a Python library: chat, TTS, STT, history, attachments, caps, custom Store |
+| [ATTACHMENTS.md](ATTACHMENTS.md) | Images, PDFs, audio and documents; model capabilities |
+| [HISTORY.md](HISTORY.md) | Saved prompts and answers, conversations, privacy and retention |
+| [ELEVENLABS.md](ELEVENLABS.md) | ElevenLabs voices, cloning (with consent), voice notes |
+| [EMBEDDINGS.md](EMBEDDINGS.md) | Text to vectors for search, and how not to get wrong results |
+| [HOSTING.md](HOSTING.md) | Hosting the server (Docker, VPS, Fly.io, Render) and these docs (GitHub Pages) |
+| [RELEASING.md](RELEASING.md) | How a release is made (PyPI trusted publishing) |
 
 ## Quick links
 
-- **Install**: `pip install airouter-py` or `pip install airouter-py[server]`
+- **Install**: `pip install "airouter-py[server]"`
 - **PyPI**: <https://pypi.org/project/airouter-py/>
-- **Live API docs**: hosted on GitHub Pages after you enable it (see [HOSTING.md](HOSTING.md))
-- **CLI help**: `airouter --help` after install
-- **Source**: <https://github.com/mrmhthegreat/airouter-py>
+- **CLI help**: `airouter --help`
+- **Go original**: <https://github.com/mrmhthegreat/airouter> (same API, same database file format)

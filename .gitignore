@@ -109,3 +109,13 @@ secrets.yaml
 *.log
 logs/
 *.out
+
+# Tooling output
+node_modules/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+airouter.db
+airouter.db-*
+/data/

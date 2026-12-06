@@ -1,0 +1,43 @@
+name: Bug report
+description: Something is broken or behaves differently from the docs
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for reporting! **Never paste real API keys or `AIROUTER_SECRET`.**"
+  - type: input
+    id: version
+    attributes:
+      label: airouter-py version
+      description: Output of `airouter version`
+    validations: { required: true }
+  - type: dropdown
+    id: surface
+    attributes:
+      label: How are you using airouter?
+      options: [CLI, HTTP server, Python library, Docker]
+    validations: { required: true }
+  - type: input
+    id: env
+    attributes:
+      label: Python and OS
+      placeholder: "Python 3.12, Ubuntu 24.04"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. airouter bootstrap
+        2. airouter ask -f photo.png "..."
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output / traceback
+      description: Redact keys. The providers involved (groq, gemini, elevenlabs ...) help.
+      render: shell

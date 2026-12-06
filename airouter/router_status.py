@@ -4,10 +4,10 @@ Python port of ``pkg/router/status.go``.
 """
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from .caps import effective_caps as _effective_caps
 from .limiter import day_of, until_reset
 from .ratelimit import RateInfo
 from .types import CATEGORY_TEXT, ErrUnknownTenant
@@ -45,6 +45,8 @@ class ProviderStatus:
     key_hint: str = ""
     upstream: Optional[RateInfo] = None
     remaining_today: Optional[int] = None
+    caps: list[str] = field(default_factory=list)  # what the model takes besides text: vision, pdf, audio
+    caps_source: str = ""                          # manual | discovered | preset | guessed ("" = text only)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -83,6 +85,10 @@ class ProviderStatus:
             out["upstream"] = self.upstream.to_dict()
         if self.remaining_today is not None:
             out["remaining_today"] = self.remaining_today
+        if self.caps:
+            out["caps"] = list(self.caps)
+        if self.caps_source:
+            out["caps_source"] = self.caps_source
         return out
 
 
@@ -167,6 +173,8 @@ def status(r, tenant_id: str = "") -> list[ProviderStatus]:
                 key_hint=cfg.key_hint(),
                 upstream=st.upstream,
                 state="ok",
+                caps=list(_effective_caps(cfg)[0]),
+                caps_source=_effective_caps(cfg)[1],
             )
             s.last_minute = sum(1 for h in st.hits if (now - h.at) < 60)
             rpd = st.eff_rpd(cfg)

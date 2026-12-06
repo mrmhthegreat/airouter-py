@@ -7,7 +7,7 @@ router. Keeping them in one small module lets ``store``, ``router``,
 """
 from __future__ import annotations
 
-import json as _json
+import base64
 import os
 import time
 from dataclasses import dataclass, field, asdict
@@ -20,6 +20,37 @@ DEFAULT_TENANT_ID = "default"
 CATEGORY_TEXT = "text"
 CATEGORY_TTS = "tts"
 CATEGORY_STT = "stt"
+CATEGORY_EMBED = "embed"  # text embeddings (OpenAI-compatible /embeddings)
+
+# ---- attachments -----------------------------------------------------------
+ATTACH_IMAGE = "image"   # png, jpeg, gif, webp (needs a "vision" model)
+ATTACH_PDF = "pdf"       # application/pdf (native on a "pdf" model, otherwise read as text)
+ATTACH_AUDIO = "audio"   # wav, mp3, ... (needs an "audio" model)
+ATTACH_TEXT = "text"     # txt, md, csv, json, code, html, docx ...: always read as text
+
+HANDLED_NATIVE = "native"    # the model received the file itself
+HANDLED_TEXT = "text"        # converted to text and put in the prompt
+HANDLED_SKIPPED = "skipped"  # not used (see note)
+
+ATTACH_MODE_AUTO = ""          # native when the model can, otherwise text (default)
+ATTACH_MODE_NATIVE = "native"  # only models that take the file natively; never convert
+ATTACH_MODE_TEXT = "text"      # convert PDFs/documents to text (images and audio stay native)
+
+# ---- model capabilities ----------------------------------------------------
+CAP_VISION = "vision"
+CAP_PDF = "pdf"
+CAP_AUDIO = "audio"
+
+CAPS_MANUAL = "manual"          # set by a person: never overwritten
+CAPS_DISCOVERED = "discovered"  # reported by the provider's own API
+CAPS_PRESET = "preset"          # a built-in default for known models
+CAPS_GUESSED = "guessed"        # a guess from the model name; corrected on refusal
+
+# ---- history ---------------------------------------------------------------
+HISTORY_CHAT = "chat"
+HISTORY_SPEAK = "speak"
+HISTORY_TRANSCRIBE = "transcribe"
+HISTORY_EMBED = "embed"
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +156,45 @@ class HTTPError(AirouterError):
         self.headers = headers or {}
 
 
+class ErrConsentRequired(AirouterError):
+    """Voice cloning needs the caller to confirm they have the speaker's permission."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "airouter: voice cloning needs your confirmation that you have the speaker's "
+            "permission (CLI: --consent, HTTP: consent=true, Python: consent_confirmed=True)"
+        )
+
+
+class ErrVoiceCloneNotAllowed(AirouterError):
+    def __init__(self) -> None:
+        super().__init__(
+            "airouter: voice cloning needs your own ElevenLabs key "
+            "(add one with: airouter provider add -preset elevenlabs)"
+        )
+
+
+class ErrVoiceNotFound(AirouterError):
+    """No such voice for this tenant (also raised for another tenant's voice)."""
+
+    def __init__(self) -> None:
+        super().__init__("airouter: voice not found")
+
+
+class NoCapableProviderError(AirouterError):
+    """Attachments were sent but no model that can take them is available."""
+
+    def __init__(self, needs: list[str], reasons: Optional[dict[str, str]] = None) -> None:
+        self.needs = needs
+        self.reasons = reasons or {}
+        joined = ", ".join(needs)
+        super().__init__(
+            f"airouter: no model can take this request: it needs {joined}. Mark a model with that "
+            f"capability (airouter provider caps ID {','.join(needs)}) or let airouter discover it "
+            f"(airouter provider discover)"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Dataclasses
 # ---------------------------------------------------------------------------
@@ -139,12 +209,95 @@ def truncate(s: str, n: int) -> str:
 
 
 @dataclass
+class Attachment:
+    """One file sent with a message. ``data`` is raw bytes (base64 in JSON).
+
+    URLs are never fetched: the server does not make requests on a caller's behalf.
+    """
+
+    filename: str = ""
+    mime_type: str = ""  # optional: detected from the bytes when empty
+    data: bytes = b""
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if self.filename:
+            out["filename"] = self.filename
+        if self.mime_type:
+            out["mime_type"] = self.mime_type
+        if self.data:
+            out["data"] = base64.b64encode(self.data).decode("ascii")
+        return out
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "Attachment":
+        raw = d.get("data") or ""
+        try:
+            data = base64.b64decode(raw, validate=False) if isinstance(raw, str) else bytes(raw)
+        except Exception as e:  # noqa: BLE001
+            raise ValueError(f"attachment data is not valid base64: {e}") from e
+        return cls(filename=d.get("filename", "") or "", mime_type=d.get("mime_type", "") or "", data=data)
+
+
+@dataclass
+class AttachmentResult:
+    """What happened to one attachment (native, read as text, or skipped)."""
+
+    kind: str = ""
+    handling: str = ""
+    filename: str = ""
+    mime_type: str = ""
+    size: int = 0
+    sha256: str = ""
+    chars: int = 0  # text handling: characters put in the prompt
+    note: str = ""  # e.g. "truncated to 200000 characters", "scanned PDF: no text found"
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"kind": self.kind, "size": self.size, "handling": self.handling}
+        for k in ("filename", "mime_type", "sha256", "chars", "note"):
+            v = getattr(self, k)
+            if v:
+                out[k] = v
+        return out
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "AttachmentResult":
+        return cls(**{k: d[k] for k in ("kind", "handling", "filename", "mime_type", "size", "sha256", "chars", "note") if k in d})
+
+
+def normalize_caps(values: Optional[list[str]]) -> list[str]:
+    """Lower-case, de-duplicate, sort and validate capabilities.
+
+    ``image``/``images`` mean ``vision``; ``pdfs``/``document(s)`` mean ``pdf``;
+    ``text`` and empty strings are ignored (every model reads text).
+    """
+    seen: set[str] = set()
+    for item in values or []:
+        for part in str(item).split(","):
+            c = part.strip().lower()
+            if c in ("", "text"):
+                continue
+            if c in ("image", "images"):
+                c = CAP_VISION
+            elif c in ("pdfs", "document", "documents"):
+                c = CAP_PDF
+            elif c not in (CAP_VISION, CAP_PDF, CAP_AUDIO):
+                raise ValueError(f"unknown capability {c!r} (use vision, pdf, audio)")
+            seen.add(c)
+    return sorted(seen)
+
+
+@dataclass
 class Message:
     role: str  # system | user | assistant
     content: str
+    attachments: list[Attachment] = field(default_factory=list)
 
-    def to_dict(self) -> dict[str, str]:
-        return {"role": self.role, "content": self.content}
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"role": self.role, "content": self.content}
+        if self.attachments:
+            out["attachments"] = [a.to_dict() for a in self.attachments]
+        return out
 
 
 @dataclass
@@ -171,7 +324,10 @@ class Response:
     model: str = ""
     tokens: int = 0
     latency_ms: int = 0
+    own: bool = False  # True when the tenant's own provider key answered; False = shared pool
     attempts: list[Attempt] = field(default_factory=list)
+    id: str = ""  # history entry id ("" when history is off): GET /v1/history/{id}
+    attachments: list[AttachmentResult] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -180,11 +336,16 @@ class Response:
             "model": self.model,
             "tokens": self.tokens,
             "latency_ms": self.latency_ms,
+            "own": self.own,
         }
         if self.json is not None:
             out["json"] = self.json
         if self.attempts:
             out["attempts"] = [a.to_dict() for a in self.attempts]
+        if self.id:
+            out["id"] = self.id
+        if self.attachments:
+            out["attachments"] = [a.to_dict() for a in self.attachments]
         return out
 
 
@@ -200,21 +361,36 @@ class Request:
     provider: str = ""          # pin one provider by name
     strategy: str = ""          # "priority" (default) | "spread"
     category: str = ""          # internal: filter providers by category; defaults to "text"
+    max_wait: float = 0.0       # seconds to wait for a briefly rate-limited provider; 0 = router default
+    # Files sent with the LAST user message (images, PDFs, audio, text, Word docs).
+    attachments: list[Attachment] = field(default_factory=list)
+    attach_mode: str = ""       # "" (auto) | "native" (never convert) | "text" (convert PDFs/docs)
+    # History: conversation_id groups requests; history_turns > 0 puts the last N saved
+    # turns in front of this request; no_history skips saving; metadata is saved with it.
+    conversation_id: str = ""
+    history_turns: int = 0
+    no_history: bool = False
+    metadata: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
-        for k, v in asdict(self).items():  # type: ignore[arg-type]
-            if v in (None, "", 0, [], False):
-                continue
-            if k == "messages":
-                out["messages"] = [m.to_dict() for m in self.messages]
-            elif k == "temperature":
-                out["temperature"] = v
-            elif k == "json":
-                if v:
-                    out["json"] = True
-            else:
+        for k in ("tenant_id", "system", "prompt", "max_tokens", "provider", "strategy", "category",
+                  "attach_mode", "conversation_id", "history_turns"):
+            v = getattr(self, k)
+            if v:
                 out[k] = v
+        if self.messages:
+            out["messages"] = [m.to_dict() for m in self.messages]
+        if self.json:
+            out["json"] = True
+        if self.temperature is not None:
+            out["temperature"] = self.temperature
+        if self.attachments:
+            out["attachments"] = [a.to_dict() for a in self.attachments]
+        if self.no_history:
+            out["no_history"] = True
+        if self.metadata:
+            out["metadata"] = dict(self.metadata)
         return out
 
 
@@ -226,13 +402,24 @@ class SpeakRequest:
     format: str = ""            # wav (default), mp3, pcm
     language: str = ""
     provider: str = ""
+    conversation_id: str = ""
+    no_history: bool = False
+    max_wait: float = 0.0
+    # ElevenLabs only (ignored by other providers). ``voice`` may be a voice id OR a voice
+    # name, looked up case-insensitively among the voices this tenant can use.
+    model: str = ""                              # per-request model, e.g. "eleven_flash_v2_5"
+    voice_settings: Optional["VoiceSettings"] = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"text": self.text}
-        for k in ("voice", "format", "language", "provider"):
+        for k in ("voice", "format", "language", "provider", "conversation_id", "model"):
             v = getattr(self, k)
             if v:
                 out[k] = v
+        if self.no_history:
+            out["no_history"] = True
+        if self.voice_settings is not None:
+            out["voice_settings"] = self.voice_settings.to_dict()
         return out
 
 
@@ -246,15 +433,20 @@ class SpeakResponse:
     model: str = ""
     voice: str = ""
     latency_ms: int = 0
+    own: bool = False
     attempts: list[Attempt] = field(default_factory=list)
+    id: str = ""
 
     def to_dict(self, include_audio_b64: bool = False) -> dict[str, Any]:
         out: dict[str, Any] = {
             "content_type": self.content_type,
             "format": self.format,
             "provider": self.provider,
+            "own": self.own,
             "model": self.model,
         }
+        if self.id:
+            out["id"] = self.id
         if self.voice:
             out["voice"] = self.voice
         out["latency_ms"] = self.latency_ms
@@ -274,6 +466,9 @@ class TranscribeRequest:
     language: str = ""
     prompt: str = ""
     provider: str = ""
+    conversation_id: str = ""
+    no_history: bool = False
+    max_wait: float = 0.0
 
 
 @dataclass
@@ -283,14 +478,19 @@ class TranscribeResponse:
     model: str = ""
     language: str = ""
     latency_ms: int = 0
+    own: bool = False
     attempts: list[Attempt] = field(default_factory=list)
+    id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
             "text": self.text,
             "provider": self.provider,
+            "own": self.own,
             "model": self.model,
         }
+        if self.id:
+            out["id"] = self.id
         if self.language:
             out["language"] = self.language
         out["latency_ms"] = self.latency_ms
@@ -339,6 +539,11 @@ class ProviderConfig:
     category: str = ""                  # "text" (default) | "tts" | "stt"
     disabled: bool = False
 
+    # Capabilities beyond text: "vision" (images), "pdf" (PDF files), "audio".
+    # caps_source says where they came from: manual | discovered | preset | guessed.
+    caps: list[str] = field(default_factory=list)
+    caps_source: str = ""
+
     # Input-only seed
     used_today_hint: int = 0
 
@@ -372,6 +577,9 @@ class ProviderConfig:
         if len(k) < 8:
             return ""
         return "..." + k[-4:]
+
+    def has_cap(self, c: str) -> bool:
+        return c in self.caps
 
     def use_json_mode(self) -> bool:
         return self.json_mode is None or self.json_mode
@@ -407,6 +615,9 @@ class ProviderConfig:
             self.priority = 100
         if not self.category:
             self.category = CATEGORY_TEXT
+        self.caps = normalize_caps(self.caps)
+        if self.caps and not self.caps_source:
+            self.caps_source = CAPS_MANUAL
         self.base_url = self.base_url.rstrip("/")
 
     def to_dict(self, *, include_key: bool = False) -> dict[str, Any]:
@@ -439,6 +650,10 @@ class ProviderConfig:
             out["json_mode"] = self.json_mode
         if self.system_role is not None:
             out["system_role"] = self.system_role
+        if self.caps:
+            out["caps"] = list(self.caps)
+        if self.caps_source:
+            out["caps_source"] = self.caps_source
         return out
 
 
@@ -448,22 +663,280 @@ class Tenant:
     name: str = ""
     tz: str = "UTC"                       # tenant's own day boundary for its daily cap
     daily_request_limit: int = 0          # 0 = unlimited
+    # True: the cap counts only requests served by the shared pool; the tenant's own
+    # provider keys are never counted (and keep working once the cap is used up).
+    pool_only_cap: bool = False
     disabled: bool = False
+    # True: do not save this tenant's requests and responses, even when history is on.
+    no_history: bool = False
     created_at: float = field(default_factory=lambda: time.time())
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "id": self.id,
             "name": self.name,
             "tz": self.tz,
             "daily_request_limit": self.daily_request_limit,
-            "disabled": self.disabled,
             "created_at": _iso(self.created_at),
         }
+        if self.pool_only_cap:
+            out["pool_only_cap"] = True
+        if self.disabled:
+            out["disabled"] = True
+        if self.no_history:
+            out["no_history"] = True
+        return out
+
+
+# ---------------------------------------------------------------------------
+# Embeddings, voices, history
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class VoiceSettings:
+    """Tunes an ElevenLabs voice for one request. ``None`` keeps the voice's saved value."""
+
+    stability: Optional[float] = None         # 0..1, lower = more expressive
+    similarity_boost: Optional[float] = None  # 0..1, higher = closer to the original voice
+    style: Optional[float] = None             # 0..1
+    speed: Optional[float] = None             # about 0.7..1.2
+    use_speaker_boost: Optional[bool] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {k: v for k, v in asdict(self).items() if v is not None}
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "VoiceSettings":
+        return cls(**{k: d[k] for k in ("stability", "similarity_boost", "style", "speed", "use_speaker_boost") if k in d})
+
+
+@dataclass
+class EmbedRequest:
+    """One embedding vector per input text, from an embedding-capable provider."""
+
+    texts: list[str] = field(default_factory=list)
+    tenant_id: str = ""
+    provider: str = ""
+    max_wait: float = 0.0
+    conversation_id: str = ""
+    no_history: bool = False
+    # Ask for vectors of exactly this size and REJECT (fail over from) any provider that
+    # answers with a different size. Set it whenever vectors go into an index.
+    dimensions: int = 0
+
+
+@dataclass
+class EmbedResponse:
+    vectors: list[list[float]] = field(default_factory=list)
+    dimensions: int = 0  # size of every vector; store it with the index
+    tokens: int = 0      # estimated input tokens (about 4 characters each)
+    provider: str = ""
+    model: str = ""      # store this with the index: only compare vectors from the same model
+    own: bool = False
+    latency_ms: int = 0
+    attempts: list[Attempt] = field(default_factory=list)
+    id: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "vectors": self.vectors, "dimensions": self.dimensions, "tokens": self.tokens,
+            "provider": self.provider, "model": self.model, "latency_ms": self.latency_ms,
+        }
+        if self.own:
+            out["own"] = True
+        if self.attempts:
+            out["attempts"] = [a.to_dict() for a in self.attempts]
+        if self.id:
+            out["id"] = self.id
+        return out
+
+
+@dataclass
+class Voice:
+    """One usable voice (ElevenLabs)."""
+
+    id: str = ""
+    name: str = ""
+    category: str = ""        # premade | cloned | generated | professional ...
+    description: str = ""
+    preview_url: str = ""
+    labels: dict[str, str] = field(default_factory=dict)
+    provider: str = ""        # the provider (and so the account) the voice lives in
+    own: bool = False         # lives in the tenant's own ElevenLabs account
+    cloned: bool = False      # cloned through airouter by this tenant
+    shared: bool = False      # an operator voice shared with every tenant
+    requires_verification: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"id": self.id, "name": self.name, "provider": self.provider,
+                               "own": self.own, "cloned": self.cloned}
+        for k in ("category", "description", "preview_url"):
+            if getattr(self, k):
+                out[k] = getattr(self, k)
+        if self.labels:
+            out["labels"] = dict(self.labels)
+        if self.shared:
+            out["shared"] = True
+        if self.requires_verification:
+            out["requires_verification"] = True
+        return out
+
+
+@dataclass
+class VoiceSample:
+    filename: str = ""
+    data: bytes = b""
+
+
+@dataclass
+class CloneVoiceRequest:
+    """Ask for a cloned voice (ElevenLabs Instant Voice Cloning)."""
+
+    name: str = ""
+    samples: list[VoiceSample] = field(default_factory=list)  # 1 to 25 clean recordings
+    tenant_id: str = ""
+    description: str = ""
+    labels: dict[str, str] = field(default_factory=dict)
+    provider: str = ""
+    remove_background_noise: bool = False
+    # Must be True: the caller states they have the speaker's permission to clone this voice.
+    consent_confirmed: bool = False
+
+
+@dataclass
+class VoiceRecord:
+    """Remembers who cloned a voice so tenants never see or use each other's clones."""
+
+    voice_id: str = ""
+    tenant_id: str = ""
+    provider_id: int = 0
+    name: str = ""
+    description: str = ""
+    created_at: float = field(default_factory=lambda: time.time())
+    # Only meaningful for the operator (default tenant): a shared voice can be listed and
+    # spoken by every tenant. Tenants' own clones are never shared.
+    shared: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"voice_id": self.voice_id, "tenant_id": self.tenant_id,
+                               "provider_id": self.provider_id, "name": self.name,
+                               "created_at": _iso(self.created_at)}
+        if self.description:
+            out["description"] = self.description
+        if self.shared:
+            out["shared"] = True
+        return out
+
+
+@dataclass
+class HistoryEntry:
+    """One saved request and its result. ``created_ns`` is unix nanoseconds (the sort key)."""
+
+    id: str = ""
+    tenant_id: str = ""
+    created_ns: int = 0
+    kind: str = HISTORY_CHAT
+    conversation_id: str = ""
+    provider: str = ""
+    model: str = ""
+    own: bool = False
+    status: str = "ok"  # ok | error
+    error: str = ""
+    system: str = ""
+    prompt: str = ""    # the last user message
+    messages: list[Message] = field(default_factory=list)  # attachments as metadata only
+    attachments: list[AttachmentResult] = field(default_factory=list)
+    response: str = ""
+    tokens: int = 0
+    latency_ms: int = 0
+    attempts: list[Attempt] = field(default_factory=list)
+    metadata: dict[str, str] = field(default_factory=dict)
+    truncated: bool = False  # prompt or response was cut to the size limit
+
+    @property
+    def created_at(self) -> float:
+        return self.created_ns / 1e9
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "id": self.id, "tenant_id": self.tenant_id, "created_at": _iso_ns(self.created_ns),
+            "kind": self.kind, "own": self.own, "status": self.status,
+        }
+        for k in ("conversation_id", "provider", "model", "error", "system", "prompt", "response"):
+            if getattr(self, k):
+                out[k] = getattr(self, k)
+        if self.messages:
+            out["messages"] = [m.to_dict() for m in self.messages]
+        if self.attachments:
+            out["attachments"] = [a.to_dict() for a in self.attachments]
+        if self.tokens:
+            out["tokens"] = self.tokens
+        if self.latency_ms:
+            out["latency_ms"] = self.latency_ms
+        if self.attempts:
+            out["attempts"] = [a.to_dict() for a in self.attempts]
+        if self.metadata:
+            out["metadata"] = dict(self.metadata)
+        if self.truncated:
+            out["truncated"] = True
+        return out
+
+
+@dataclass
+class HistoryQuery:
+    """Filters ``Store.list_history``. Results are newest first."""
+
+    tenant_id: str = ""
+    kind: str = ""
+    provider: str = ""
+    model: str = ""
+    conversation_id: str = ""
+    status: str = ""
+    since_ns: int = 0
+    until_ns: int = 0
+    search: str = ""   # case-insensitive text in prompt, system or response
+    limit: int = 0     # default 50, max 200
+    cursor: str = ""   # from the previous page's next cursor
+
+
+@dataclass
+class HistoryDelete:
+    """What ``Store.delete_history`` removes. At least one field must be set."""
+
+    ids: list[str] = field(default_factory=list)
+    conversation_id: str = ""
+    before_ns: int = 0
+    all: bool = False
+
+
+@dataclass
+class ConversationSummary:
+    conversation_id: str = ""
+    entries: int = 0
+    first_ns: int = 0
+    last_ns: int = 0
+    last_provider: str = ""
+    last_model: str = ""
+    title: str = ""  # the first prompt of the conversation, cut short
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"conversation_id": self.conversation_id, "entries": self.entries,
+                               "first_at": _iso_ns(self.first_ns), "last_at": _iso_ns(self.last_ns)}
+        for k in ("last_provider", "last_model", "title"):
+            if getattr(self, k):
+                out[k] = getattr(self, k)
+        return out
 
 
 def _iso(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+
+def _iso_ns(ns: int) -> str:
+    """RFC 3339 with microseconds, e.g. 2026-01-02T03:04:05.123456Z."""
+    sec, rem = divmod(int(ns), 1_000_000_000)
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(sec)) + f".{rem // 1000:06d}Z"
 
 
 def parse_iso(s: str) -> float:
@@ -487,6 +960,17 @@ __all__ = [
     "CATEGORY_TEXT",
     "CATEGORY_TTS",
     "CATEGORY_STT",
+    "CATEGORY_EMBED",
+    "ATTACH_IMAGE", "ATTACH_PDF", "ATTACH_AUDIO", "ATTACH_TEXT",
+    "HANDLED_NATIVE", "HANDLED_TEXT", "HANDLED_SKIPPED",
+    "ATTACH_MODE_AUTO", "ATTACH_MODE_NATIVE", "ATTACH_MODE_TEXT",
+    "CAP_VISION", "CAP_PDF", "CAP_AUDIO",
+    "CAPS_MANUAL", "CAPS_DISCOVERED", "CAPS_PRESET", "CAPS_GUESSED",
+    "HISTORY_CHAT", "HISTORY_SPEAK", "HISTORY_TRANSCRIBE", "HISTORY_EMBED",
+    "ErrConsentRequired", "ErrVoiceCloneNotAllowed", "ErrVoiceNotFound", "NoCapableProviderError",
+    "Attachment", "AttachmentResult", "normalize_caps", "VoiceSettings", "EmbedRequest",
+    "EmbedResponse", "Voice", "VoiceSample", "CloneVoiceRequest", "VoiceRecord", "HistoryEntry",
+    "HistoryQuery", "HistoryDelete", "ConversationSummary",
     "AirouterError",
     "ErrNoProviders",
     "ErrUnknownTenant",

@@ -32,14 +32,13 @@ from __future__ import annotations
 
 import base64
 import json as _json
-import os
 import secrets
-import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
 
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request as StarletteRequest
@@ -51,15 +50,12 @@ from . import router as _router
 from . import types as _types
 from .router import Router
 from .router_status import status as _status
-from .router_tenantprov import ollama_models as _ollama_models
 from .types import (
     CATEGORY_TEXT,
     CATEGORY_TTS,
-    CATEGORY_STT,
     DEFAULT_TENANT_ID,
     AirouterError,
     AllFailedError,
-    Attempt,
     BadRequestError,
     ErrBadRequest,
     ErrNoProviders,
@@ -69,14 +65,16 @@ from .types import (
     ErrUnauthorized,
     ErrUnknownTenant,
     ExhaustedError,
-    HTTPError,
+    ErrConsentRequired,
+    ErrVoiceCloneNotAllowed,
+    ErrVoiceNotFound,
     Message,
+    NoCapableProviderError,
     ProviderConfig,
     Request,
     SpeakRequest,
     TenantLimitError,
     TranscribeRequest,
-    truncate,
 )
 
 _HERE = Path(__file__).resolve().parent
@@ -91,6 +89,8 @@ _INDEX_HTML = _WEB_DIR / "index.html"
 
 def _map_err(err: Exception) -> tuple[int, str, dict[str, Any]]:
     """Map a router error to ``(HTTP status, OpenAI-style error type, extra fields)``."""
+    if isinstance(err, NoCapableProviderError):
+        return 400, "no_capable_model", {"needs": err.needs, "reasons": err.reasons}
     if isinstance(err, ExhaustedError):
         return 503, "providers_busy", {
             "retry_after_seconds": int(err.retry_after) + 1,
@@ -111,6 +111,12 @@ def _map_err(err: Exception) -> tuple[int, str, dict[str, Any]]:
     if isinstance(err, (ErrUnauthorized, ErrUnknownTenant)):
         return 401, "unauthorized", {}
     if isinstance(err, ErrTenantDisabled):
+        return 403, "forbidden", {}
+    if isinstance(err, ErrVoiceNotFound):
+        return 404, "voice_not_found", {}
+    if isinstance(err, ErrConsentRequired):
+        return 400, "consent_required", {}
+    if isinstance(err, ErrVoiceCloneNotAllowed):
         return 403, "forbidden", {}
     if isinstance(err, ErrNotFound):
         return 404, "not_found", {}
@@ -175,44 +181,95 @@ def _resolve_tenant(router: Router, admin_token: str, req: StarletteRequest):
 # ---------------------------------------------------------------------------
 
 
+async def _generate_from_form(req: StarletteRequest) -> Request:
+    """POST /v1/generate sent as multipart/form-data: simple fields plus files (``files`` or ``file``)."""
+    from . import server_ext as X
+    form = await req.form()
+    f = lambda k: (form.get(k) or "")  # noqa: E731
+    r = Request(prompt=f("prompt"), system=f("system"), provider=f("provider"), strategy=f("strategy"),
+                attach_mode=f("attach_mode"), conversation_id=f("conversation_id"),
+                json=X.truthy(f("json")), no_history=X.truthy(f("no_history")))
+    for key, attr in (("max_tokens", "max_tokens"), ("history_turns", "history_turns")):
+        if f(key):
+            try:
+                setattr(r, attr, int(f(key)))
+            except ValueError:
+                raise ValueError(f"{key} must be a number") from None
+    if f("temperature"):
+        try:
+            r.temperature = float(f("temperature"))
+        except ValueError:
+            raise ValueError("temperature must be a number") from None
+    if f("metadata").strip():
+        try:
+            r.metadata = X.metadata_from(_json.loads(f("metadata")))
+        except ValueError:
+            raise ValueError('metadata must be a JSON object of strings, e.g. {"user":"42"}') from None
+    if f("messages").strip():
+        try:
+            r.messages = [Message(m.get("role", "user"), m.get("content", "")) for m in _json.loads(f("messages"))]
+        except (ValueError, AttributeError):
+            raise ValueError('messages must be a JSON list of {"role","content"}') from None
+    for field in ("files", "file"):
+        for up in form.getlist(field):
+            if hasattr(up, "read"):
+                r.attachments.append(_types.Attachment(up.filename or "", up.headers.get("content-type", ""),
+                                                       await X.read_upload(up, 21 << 20)))
+    return r
+
+
 async def _generate(req: StarletteRequest) -> Response:
+    from . import server_ext as X
     router: Router = req.app.state.router
     admin_token: str = req.app.state.admin_token
     t, err = _resolve_tenant(router, admin_token, req)
     if err:
         return err
+    if req.headers.get("content-type", "").startswith("multipart/form-data"):
+        try:
+            rreq = await _generate_from_form(req)
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": str(e) if isinstance(e, ValueError) else f"invalid multipart form: {e}"}, status_code=400)
+    else:
+        try:
+            body = await req.json()
+            rreq = Request(
+                system=body.get("system", ""),
+                prompt=body.get("prompt", ""),
+                messages=[Message(role=m.get("role", "user"), content=m.get("content", ""),
+                                  attachments=[_types.Attachment.from_dict(a) for a in m.get("attachments", [])])
+                          for m in body.get("messages", [])],
+                json=bool(body.get("json", False)),
+                max_tokens=int(body.get("max_tokens", 0) or 0),
+                temperature=body.get("temperature"),
+                provider=body.get("provider", ""),
+                strategy=body.get("strategy", ""),
+                category=body.get("category", ""),
+                attachments=[_types.Attachment.from_dict(a) for a in body.get("attachments", [])],
+                attach_mode=body.get("attach_mode", ""),
+                conversation_id=body.get("conversation_id", ""),
+                history_turns=int(body.get("history_turns", 0) or 0),
+                no_history=bool(body.get("no_history", False)),
+                metadata=X.metadata_from(body.get("metadata")),
+            )
+        except (ValueError, TypeError, AttributeError) as e:
+            return JSONResponse({"error": f"invalid JSON body: {e}"}, status_code=400)
+    hc, hn = X.history_headers(req)
+    rreq.conversation_id, rreq.no_history = X.first_non_empty(rreq.conversation_id, hc), rreq.no_history or hn
+    rreq.tenant_id = t.id  # callers can't spoof another tenant
+    rreq.max_wait = X.max_wait_param(req)
     try:
-        body = await req.json()
-    except Exception as e:
-        return JSONResponse({"error": f"invalid JSON body: {e}"}, status_code=400)
-    rreq = Request(
-        tenant_id=t.id,
-        system=body.get("system", ""),
-        prompt=body.get("prompt", ""),
-        messages=[Message(role=m.get("role", "user"), content=m.get("content", ""))
-                  for m in body.get("messages", [])],
-        json=bool(body.get("json", False)),
-        max_tokens=int(body.get("max_tokens", 0) or 0),
-        temperature=body.get("temperature"),
-        provider=body.get("provider", ""),
-        strategy=body.get("strategy", ""),
-        category=body.get("category", ""),
-    )
-    try:
-        resp = router.generate(rreq)
+        resp = await run_in_threadpool(router.generate, rreq)
     except AirouterError as e:
         return _err_response(e)
+    headers = {"X-AIRouter-Provider": resp.provider, "X-AIRouter-Model": resp.model}
+    if resp.id:
+        headers["X-AIRouter-ID"] = resp.id
     fmt = req.query_params.get("format", "")
     accept = req.headers.get("Accept", "")
     if fmt == "text" or "text/plain" in accept:
-        return PlainTextResponse(resp.text, headers={
-            "X-AIRouter-Provider": resp.provider,
-            "X-AIRouter-Model": resp.model,
-        })
-    return JSONResponse(resp.to_dict(), headers={
-        "X-AIRouter-Provider": resp.provider,
-        "X-AIRouter-Model": resp.model,
-    })
+        return PlainTextResponse(resp.text, headers=headers)
+    return JSONResponse(resp.to_dict(), headers=headers)
 
 
 async def _usage(req: StarletteRequest) -> Response:
@@ -259,6 +316,9 @@ async def _speak(req: StarletteRequest) -> Response:
         body = await req.json()
     except Exception as e:
         return JSONResponse({"error": f"invalid JSON body: {e}"}, status_code=400)
+    from . import server_ext as X
+    hc, hn = X.history_headers(req)
+    vs = body.get("voice_settings")
     sreq = SpeakRequest(
         tenant_id=t.id,
         text=body.get("text", ""),
@@ -266,9 +326,14 @@ async def _speak(req: StarletteRequest) -> Response:
         format=body.get("format", ""),
         language=body.get("language", ""),
         provider=body.get("provider", ""),
+        model=body.get("model", "") or "",
+        voice_settings=_types.VoiceSettings.from_dict(vs) if isinstance(vs, dict) else None,
+        conversation_id=X.first_non_empty(body.get("conversation_id", ""), hc),
+        no_history=bool(body.get("no_history", False)) or hn,
+        max_wait=X.max_wait_param(req),
     )
     try:
-        resp = router.speak(sreq)
+        resp = await run_in_threadpool(router.speak, sreq)
     except (AirouterError, RuntimeError) as e:
         return _err_response(e)
     wants_json = req.query_params.get("format") == "json" or "application/json" in req.headers.get("Accept", "")
@@ -299,6 +364,8 @@ async def _transcribe(req: StarletteRequest) -> Response:
     upload = form.get("file")
     if upload is None:
         return JSONResponse({"error": "missing 'file' field in multipart form"}, status_code=400)
+    from . import server_ext as X
+    hc, hn = X.history_headers(req)
     audio = await upload.read()
     treq = TranscribeRequest(
         tenant_id=t.id,
@@ -307,9 +374,12 @@ async def _transcribe(req: StarletteRequest) -> Response:
         language=form.get("language", "") or "",
         prompt=form.get("prompt", "") or "",
         provider=form.get("provider", "") or "",
+        conversation_id=X.first_non_empty(form.get("conversation_id", "") or "", hc),
+        no_history=X.truthy(form.get("no_history")) or hn,
+        max_wait=X.max_wait_param(req),
     )
     try:
-        resp = router.transcribe(treq)
+        resp = await run_in_threadpool(router.transcribe, treq)
     except (AirouterError, RuntimeError) as e:
         return _err_response(e)
     fmt = req.query_params.get("format", "")
@@ -374,10 +444,11 @@ async def _chat_completions(req: StarletteRequest) -> Response:
             "error": {"message": "tool / function calling is not supported by airouter yet; send plain chat messages",
                       "type": "bad_request", "code": 400, "param": None}
         }, status_code=400)
+    from . import server_ext as X
     messages: list[Message] = []
     try:
         for m in body.get("messages", []):
-            text = _flatten_content(m.get("content"))
+            text, atts = X.parse_content(m.get("content"))
             role = m.get("role", "user")
             if role == "developer":
                 role = "system"
@@ -386,7 +457,7 @@ async def _chat_completions(req: StarletteRequest) -> Response:
                     "error": {"message": f"message role {role!r} is not supported",
                               "type": "bad_request", "code": 400, "param": None}
                 }, status_code=400)
-            messages.append(Message(role=role, content=text))
+            messages.append(Message(role=role, content=text, attachments=atts))
     except ValueError as e:
         return JSONResponse({"error": {"message": str(e), "type": "bad_request", "code": 400, "param": None}},
                             status_code=400)
@@ -399,6 +470,12 @@ async def _chat_completions(req: StarletteRequest) -> Response:
         max_tokens=int(body.get("max_tokens", 0) or body.get("max_completion_tokens", 0) or 0),
         json=want_json,
     )
+    hc, hn = X.history_headers(req)
+    rreq.conversation_id = X.first_non_empty(body.get("conversation_id", "") or "", hc)
+    rreq.history_turns = int(body.get("history_turns", 0) or 0)
+    rreq.no_history = bool(body.get("no_history", False)) or hn
+    rreq.attach_mode = body.get("attach_mode", "") or ""
+    rreq.metadata = X.metadata_from(body.get("metadata"))
     prov, found = _resolve_model(router, t.id, body.get("model", ""), CATEGORY_TEXT)
     if not found:
         return JSONResponse({
@@ -407,7 +484,7 @@ async def _chat_completions(req: StarletteRequest) -> Response:
         }, status_code=404)
     rreq.provider = prov
     try:
-        resp = router.generate(rreq)
+        resp = await run_in_threadpool(router.generate, rreq)
     except AirouterError as e:
         return _err_response(e, oai_shape=True)
     content = resp.text
@@ -416,13 +493,17 @@ async def _chat_completions(req: StarletteRequest) -> Response:
     chat_id = "chatcmpl-air-" + secrets.token_hex(12)
     created = int(time.time())
     headers = {"X-AIRouter-Provider": resp.provider, "X-AIRouter-Model": resp.model}
+    if resp.id:
+        headers["X-AIRouter-ID"] = resp.id
     if not body.get("stream", False):
         return JSONResponse({
             "id": chat_id, "object": "chat.completion", "created": created, "model": resp.model,
             "choices": [{"index": 0, "finish_reason": "stop",
                          "message": {"role": "assistant", "content": content}}],
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": resp.tokens},
-            "airouter": {"provider": resp.provider, "latency_ms": resp.latency_ms, "attempts": [a.to_dict() for a in resp.attempts]},
+            "airouter": {"provider": resp.provider, "latency_ms": resp.latency_ms,
+                         "attempts": [a.to_dict() for a in resp.attempts], "id": resp.id,
+                         "attachments": [a.to_dict() for a in resp.attachments]},
         }, headers=headers)
 
     # Buffered streaming: airouter needs the whole answer to fail over safely,
@@ -485,7 +566,7 @@ async def _audio_speech(req: StarletteRequest) -> Response:
         format=body.get("response_format", ""), provider=prov,
     )
     try:
-        resp = router.speak(sreq)
+        resp = await run_in_threadpool(router.speak, sreq)
     except (AirouterError, RuntimeError) as e:
         return _err_response(e, oai_shape=True)
     return Response(resp.audio, media_type=resp.content_type, headers={
@@ -600,7 +681,24 @@ async def _toggle_provider(req: StarletteRequest) -> Response:
         except AirouterError as e:
             return _err_response(e)
         return JSONResponse({"id": id, "paused": False})
-    return JSONResponse({"error": "use /v1/providers/{id}/enable, /disable, /reset, or /key"}, status_code=400)
+    if action == "caps":
+        try:
+            body = await req.json()
+            if body.get("auto"):
+                router.reset_provider_caps(id)
+            else:
+                router.set_provider_caps(id, body.get("caps") or [])
+        except (AirouterError, ValueError, AttributeError):
+            return JSONResponse({"error": 'send {"caps":["vision","pdf"]}, {"caps":[]} for text only, or {"auto":true}'},
+                                status_code=400)
+        return JSONResponse({"id": id, "ok": True})
+    if action == "discover":
+        try:
+            caps, src = await run_in_threadpool(router.discover_caps, id, req.query_params.get("force") == "1")
+        except AirouterError as e:
+            return _err_response(e)
+        return JSONResponse({"id": id, "caps": caps, "caps_source": src})
+    return JSONResponse({"error": "use /v1/providers/{id}/enable, /disable, /reset, /key, /caps or /discover"}, status_code=400)
 
 
 @_admin_only
@@ -682,6 +780,18 @@ async def _bootstrap(req: StarletteRequest) -> Response:
 # ---------------------------------------------------------------------------
 
 
+def _me_err(err: Exception) -> JSONResponse:
+    """Errors on /v1/me/*: anything that is not not-found or an auth problem is the caller's mistake (400).
+    Same mapping as the Go server (so a bad request is never reported as a server error)."""
+    if isinstance(err, ErrNotFound):
+        code = 404
+    elif isinstance(err, (ErrUnauthorized, ErrUnknownTenant)):
+        code = 401
+    else:
+        code = 400
+    return JSONResponse({"error": str(err)}, status_code=code)
+
+
 def _me(handler):
     async def wrapper(req: StarletteRequest) -> Response:
         router: Router = req.app.state.router
@@ -707,8 +817,11 @@ async def _me_patch(req: StarletteRequest, t) -> Response:
         return JSONResponse({"error": f"invalid JSON body: {e}"}, status_code=400)
     try:
         u = router.update_tenant_profile(t.id, body.get("name", ""), body.get("tz", ""))
+        if body.get("history") is not None:  # false = do not save my requests and responses
+            router.set_tenant_history(t.id, bool(body["history"]))
+            u.no_history = not bool(body["history"])
     except (AirouterError, ValueError) as e:
-        return _err_response(e)
+        return _me_err(e)
     return JSONResponse({"role": "tenant", "tenant": u.to_dict()})
 
 
@@ -718,7 +831,7 @@ async def _me_rotate_key(req: StarletteRequest, t) -> Response:
     try:
         key = router.rotate_tenant_key(t.id)
     except AirouterError as e:
-        return _err_response(e)
+        return _me_err(e)
     return JSONResponse({"tenant": t.id, "api_key": key,
                          "note": "the old key no longer works; store this one now, it is not shown again"})
 
@@ -729,7 +842,7 @@ async def _me_usage(req: StarletteRequest, t) -> Response:
     try:
         rep = router.usage(t.id, req.query_params.get("day", ""))
     except AirouterError as e:
-        return _err_response(e)
+        return _me_err(e)
     own, shared = router.list_tenant_providers(t.id)
     return JSONResponse({
         "tenant": t.id,
@@ -755,7 +868,7 @@ async def _me_bootstrap(req: StarletteRequest, t) -> Response:
             tenant_id=t.id, keys=keys, no_env=True,
         ))
     except (AirouterError, ValueError) as e:
-        return _err_response(e)
+        return _me_err(e)
     return JSONResponse({"tenant": t.id, "added": added, "skipped": skipped})
 
 
@@ -786,11 +899,17 @@ async def _me_add(req: StarletteRequest, t) -> Response:
         tpm=int(body.get("tpm", 0) or 0),
         workers=int(body.get("workers", 0) or 0),
         category=body.get("category", ""),
+        # Like the Go server (which decodes straight into ProviderConfig), these reach the router, which
+        # applies the tenant rules (e.g. api_key_env is refused for tenants).
+        api_key_env=body.get("api_key_env", "") or "",
+        json_mode=body.get("json_mode"),
+        system_role=body.get("system_role"),
+        caps=list(body.get("caps") or []),
     )
     try:
         out = router.add_tenant_provider(t.id, p)
     except (AirouterError, ValueError) as e:
-        return _err_response(e)
+        return _me_err(e)
     return JSONResponse(out.to_dict(include_key=False), status_code=201)
 
 
@@ -818,10 +937,19 @@ async def _me_action(req: StarletteRequest, t) -> Response:
                 rpm=body.get("rpm"), rpd=body.get("rpd"), tpm=body.get("tpm"),
                 workers=body.get("workers"), priority=body.get("priority"),
             ))
+        elif action == "caps":
+            body = await req.json()
+            if body.get("auto"):
+                router.reset_tenant_provider_caps(t.id, id)
+            else:
+                router.set_tenant_provider_caps(t.id, id, body.get("caps") or [])
+        elif action == "discover":
+            caps, src = await run_in_threadpool(router.discover_tenant_caps, t.id, id, req.query_params.get("force") == "1")
+            return JSONResponse({"id": id, "caps": caps, "caps_source": src})
         else:
-            return JSONResponse({"error": "use enable, disable, reset, key or limits"}, status_code=404)
+            return JSONResponse({"error": "use enable, disable, reset, key, limits, caps or discover"}, status_code=404)
     except (AirouterError, ValueError) as e:
-        return _err_response(e)
+        return _me_err(e)
     return JSONResponse({"id": id, "ok": True})
 
 
@@ -835,7 +963,7 @@ async def _me_delete(req: StarletteRequest, t) -> Response:
     try:
         router.delete_tenant_provider(t.id, id)
     except AirouterError as e:
-        return _err_response(e)
+        return _me_err(e)
     return JSONResponse({"deleted": True})
 
 
@@ -880,9 +1008,9 @@ async def _me_catalog_add(req: StarletteRequest, t) -> Response:
             t.id, body.get("preset", ""), (body.get("api_key") or "").strip(), body.get("models", []) or [],
         )
     except (AirouterError, ValueError) as e:
-        return _err_response(e)
+        return _me_err(e)
     if err is not None:
-        return _err_response(err)
+        return _me_err(err)
     return JSONResponse({"added": added, "skipped": skipped})
 
 
@@ -951,10 +1079,11 @@ async def _healthz(req: StarletteRequest) -> Response:
 async def _presets(req: StarletteRequest) -> Response:
     out = {}
     for k, v in _preset.DEFINITIONS.items():
+        # Field names match the Go server exactly (its struct has no JSON tags), so one client works with both.
         out[k] = {
-            "kind": v.kind, "base_url": v.base_url, "api_key_env": v.api_key_env,
-            "reset_tz": v.reset_tz, "json_mode": v.json_mode, "system_role": v.system_role,
-            "category": v.category,
+            "Kind": v.kind, "BaseURL": v.base_url, "APIKeyEnv": v.api_key_env,
+            "ResetTZ": v.reset_tz, "JSONMode": v.json_mode, "SystemRole": v.system_role,
+            "Category": v.category,
         }
     return JSONResponse(out)
 
@@ -1036,14 +1165,18 @@ def new_handler(router: Router, admin_token: str = "", cors: str = "") -> Starle
         Route("/v1/me/import", _me_import, methods=["POST"]),
         Route("/v1/me/export", _me_export, methods=["GET"]),
     ]
+    from . import server_ext as _ext
+    _ext.register(routes, _admin_only)
     middleware = []
     if cors:
         origins = [o.strip() for o in cors.split(",") if o.strip()]
         middleware.append(Middleware(
             CORSMiddleware, allow_origins=origins,
-            allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Tenant-ID"],
-            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-            expose_headers=["X-AIRouter-Provider", "X-AIRouter-Model", "Retry-After"],
+            allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Tenant-ID", "X-Conversation-ID",
+                           "X-AIRouter-No-History"],
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            expose_headers=["X-AIRouter-Provider", "X-AIRouter-Model", "X-AIRouter-Voice", "X-AIRouter-ID",
+                            "Retry-After"],
         ))
     app = Starlette(routes=routes, middleware=middleware)
     app.state.router = router

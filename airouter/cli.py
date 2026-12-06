@@ -15,9 +15,6 @@ import time
 from typing import Optional
 
 from . import preset as _preset
-from . import router as _router
-from . import store as _store
-from . import types as _types
 from .router import BootstrapOptions, Options, TenantLimits, TenantPolicy
 from .store import open_sqlite_store
 from .types import (
@@ -33,18 +30,21 @@ USAGE_TEXT = """airouter — route prompts across free AI providers (Groq, Gemin
 any OpenAI-compatible URL). Auto-switches when one hits a limit.
 Supports text chat, text-to-speech (TTS) and speech-to-text (STT).
 
-  ask [flags] PROMPT...                send a prompt (or pipe it on stdin)
-  speak [flags] TEXT                   text → audio (WAV bytes; use -o to save to a file)
+  ask [flags] PROMPT...                send a prompt (or pipe it on stdin); -f FILE attaches images, PDFs, audio, text, .docx
+  speak [flags] TEXT                   text → audio (WAV/mp3/opus; use -o to save to a file)
   transcribe [flags] FILE              audio file → text
+  history list|show|rm|purge|conversations   saved requests and responses (prompts, answers, models)
+  voice list|clone|rm                  ElevenLabs voices: list, clone from recordings, delete
   serve [-addr :8080]                  run the HTTP API standalone
-  provider add|list|rm|enable|disable|reset|set-key|limits|import
+  provider add|list|rm|enable|disable|reset|set-key|limits|caps|discover|import   (add -tenant ID to act for one user)
   ollama list|add [-tenant ID] MODEL...
-  tenant add|list|rotate
+  tenant add|list|cap|rotate           (add/cap: -limit N -pool-only to count only shared-pool answers)
   me [-url U] [-key K] <command>       self-service for one user, over HTTP
   bootstrap [-preset NAME] [-category text|tts|stt|all] [-store-keys] [-tenant ID]
   usage [-tenant ID] [-day YYYY-MM-DD]
   presets                              list built-in provider presets
   free-pool [-category X]              list the curated free-tier model catalog
+  version                              print the airouter version
 
 Database: -db FILE or $AIROUTER_DB (default ./airouter.db). Provider keys are stored
           encrypted; the secret is $AIROUTER_SECRET or <db>.key (back it up separately).
@@ -65,7 +65,8 @@ def _db_default() -> str:
 def _open_router(db: str, policy: Optional[TenantPolicy] = None):
     logf = lambda fmt, *a: print(f"[airouter] {fmt.format(*a)}", file=sys.stderr) if a else print(f"[airouter] {fmt}", file=sys.stderr)
     st, _src = open_sqlite_store(db, logf)
-    o = Options(store=st, logf=logf)
+    from .cli_ext import history_from_env
+    o = Options(store=st, logf=logf, history=history_from_env())
     if policy is not None:
         o.tenant_policy = policy
     from .router import new
@@ -116,6 +117,7 @@ def _print_error(err: Exception) -> None:
 
 
 def cmd_ask(args: list[str]) -> None:
+    from .cli_ext import read_attachments
     p = argparse.ArgumentParser(prog="airouter ask", add_help=False)
     p.add_argument("-db", default=_db_default())
     p.add_argument("-tenant", default=DEFAULT_TENANT_ID)
@@ -126,6 +128,12 @@ def cmd_ask(args: list[str]) -> None:
     p.add_argument("-provider", default="")
     p.add_argument("-strategy", default="")
     p.add_argument("-max-tokens", type=int, default=0)
+    p.add_argument("-f", action="append", default=[], metavar="FILE",
+                   help="attach a file: image, PDF, audio, text or Word .docx (repeatable)")
+    p.add_argument("-attach-mode", default="", help="native | text | empty = automatic")
+    p.add_argument("-conversation", default="", help="conversation id: groups requests in the saved history")
+    p.add_argument("-history", type=int, default=0, help="put the last N turns of -conversation in front of the prompt")
+    p.add_argument("-no-history", action="store_true", help="do not save this request")
     ns, rest = p.parse_known_args(args)
     prompt = _read_prompt_from_stdin_or_args(rest)
     if not prompt:
@@ -135,6 +143,8 @@ def cmd_ask(args: list[str]) -> None:
         resp = r.generate(Request(
             tenant_id=ns.tenant, system=ns.system, prompt=prompt,
             json=ns.json, provider=ns.provider, strategy=ns.strategy, max_tokens=ns.max_tokens,
+            attachments=read_attachments(ns.f), attach_mode=ns.attach_mode, conversation_id=ns.conversation,
+            history_turns=ns.history, no_history=ns.no_history,
         ))
     except Exception as e:
         _print_error(e); raise SystemExit(1)
@@ -146,9 +156,13 @@ def cmd_ask(args: list[str]) -> None:
         print(resp.text)
     if not ns.text and not ns.envelope and not ns.json and _stdout_is_terminal():
         print(f"[{resp.provider} / {resp.model}, {resp.tokens} tokens, {resp.latency_ms}ms]", file=sys.stderr)
+        for a in resp.attachments:
+            print(f"  {a.filename}: {a.handling}" + (f" ({a.note})" if a.note else ""), file=sys.stderr)
 
 
 def cmd_speak(args: list[str]) -> None:
+    from .cli_ext import parse_duration
+    from .types import VoiceSettings
     p = argparse.ArgumentParser(prog="airouter speak", add_help=False)
     p.add_argument("-db", default=_db_default())
     p.add_argument("-tenant", default=DEFAULT_TENANT_ID)
@@ -158,6 +172,14 @@ def cmd_speak(args: list[str]) -> None:
     p.add_argument("-provider", default="")
     p.add_argument("-o", default="")
     p.add_argument("-envelope", action="store_true")
+    p.add_argument("-model", default="", help="(ElevenLabs) per-request model, e.g. eleven_flash_v2_5")
+    p.add_argument("-conversation", default="")
+    p.add_argument("-no-history", action="store_true")
+    p.add_argument("-stability", type=float, default=None, help="(ElevenLabs) 0..1, lower = more expressive")
+    p.add_argument("-similarity", type=float, default=None, help="(ElevenLabs) 0..1, higher = closer to the original voice")
+    p.add_argument("-style", type=float, default=None, help="(ElevenLabs) 0..1")
+    p.add_argument("-speed", type=float, default=None, help="(ElevenLabs) about 0.7..1.2")
+    p.add_argument("-max-wait", default="", help="wait up to this long (e.g. 5s) for a briefly rate-limited provider")
     ns, rest = p.parse_known_args(args)
     text = " ".join(rest)
     if not text:
@@ -166,7 +188,11 @@ def cmd_speak(args: list[str]) -> None:
     try:
         resp = r.speak(SpeakRequest(
             tenant_id=ns.tenant, text=text, voice=ns.voice, format=ns.format,
-            language=ns.language, provider=ns.provider,
+            language=ns.language, provider=ns.provider, model=ns.model,
+            conversation_id=ns.conversation, no_history=ns.no_history,
+            max_wait=parse_duration(ns.max_wait) if ns.max_wait else 0.0,
+            voice_settings=VoiceSettings(ns.stability, ns.similarity, ns.style, ns.speed)
+            if any(v is not None for v in (ns.stability, ns.similarity, ns.style, ns.speed)) else None,
         ))
     except Exception as e:
         _print_error(e); raise SystemExit(1)
@@ -189,6 +215,8 @@ def cmd_transcribe(args: list[str]) -> None:
     p.add_argument("-prompt", default="")
     p.add_argument("-provider", default="")
     p.add_argument("-envelope", action="store_true")
+    p.add_argument("-conversation", default="")
+    p.add_argument("-no-history", action="store_true")
     ns, rest = p.parse_known_args(args)
     if not rest:
         raise SystemExit("give an audio file path as an argument (e.g. `transcribe recording.mp3`)")
@@ -200,6 +228,7 @@ def cmd_transcribe(args: list[str]) -> None:
         resp = r.transcribe(TranscribeRequest(
             tenant_id=ns.tenant, audio=audio, filename=path,
             language=ns.language, prompt=ns.prompt, provider=ns.provider,
+            conversation_id=ns.conversation, no_history=ns.no_history,
         ))
     except Exception as e:
         _print_error(e); raise SystemExit(1)
@@ -207,6 +236,17 @@ def cmd_transcribe(args: list[str]) -> None:
     if ns.envelope or _stdout_is_terminal():
         lang = resp.language or "?"
         print(f"[{resp.provider} / {resp.model}, language={lang}, {resp.latency_ms}ms]", file=sys.stderr)
+
+
+def split_addr(addr: str) -> tuple[str, int]:
+    """``:8080`` / ``8080`` / ``127.0.0.1:8080`` / ``[::1]:8080`` to ``(host, port)``."""
+    a = addr.strip()
+    if a.isdigit():
+        return "0.0.0.0", int(a)
+    host, sep, port = a.rpartition(":")
+    if not sep or not port.isdigit():
+        raise SystemExit(f"bad -addr {addr!r}: use :8080 or HOST:PORT")
+    return host.strip("[]") or "0.0.0.0", int(port)
 
 
 def cmd_serve(args: list[str]) -> None:
@@ -218,12 +258,23 @@ def cmd_serve(args: list[str]) -> None:
                    default=os.environ.get("AIROUTER_ALLOW_TENANT_URLS") == "1")
     p.add_argument("-block-tenant-ollama", action="store_true")
     p.add_argument("-max-tenant-models", type=int, default=100)
+    from .cli_ext import history_from_env, norm_bool_flags, parse_age
+    args = norm_bool_flags(args, ["history"])
+    hist = history_from_env()
+    p.add_argument("-history", dest="history", action="store_const", const=True, default=hist.enabled,
+                   help="save every request and response in the database (AIROUTER_HISTORY=off turns it off)")
+    p.add_argument("-no-history", dest="history", action="store_const", const=False)
+    p.add_argument("-history-retention", default=os.environ.get("AIROUTER_HISTORY_RETENTION", ""),
+                   help="delete saved history older than this, e.g. 90d (default: keep until deleted)")
     ns, _ = p.parse_known_args(args)
     r = _open_router(ns.db, TenantPolicy(
         allow_custom_base_url=ns.allow_tenant_urls,
         block_ollama=ns.block_tenant_ollama,
         max_providers=ns.max_tenant_models,
     ))
+    r._hist.opts.enabled = bool(ns.history)
+    if ns.history_retention:
+        r._hist.opts.retention = parse_age(ns.history_retention)
     admin = os.environ.get("AIROUTER_ADMIN_TOKEN", "")
     if not admin:
         print("note: AIROUTER_ADMIN_TOKEN is not set → admin endpoints are disabled; use the CLI.", file=sys.stderr)
@@ -233,14 +284,16 @@ def cmd_serve(args: list[str]) -> None:
     import uvicorn
     from .server import new_handler
     app = new_handler(r, admin, cors=ns.cors)
-    host, port = (ns.addr[1:] if ns.addr.startswith(":") else ns.addr).split(":") if ":" in ns.addr else ("0.0.0.0", ns.addr)
-    print(f"airouter listening on {ns.addr} (db: {ns.db})\n  web UI:        http://localhost{ns.addr if ns.addr.startswith(':') else ':' + ns.addr}/\n  OpenAI base:   http://localhost{ns.addr if ns.addr.startswith(':') else ':' + ns.addr}/v1", file=sys.stderr)
-    uvicorn.run(app, host=host, port=int(port), log_level="warning")
+    host, port = split_addr(ns.addr)
+    shown = "localhost" if host in ("0.0.0.0", "", "::") else host
+    print(f"airouter listening on {ns.addr} (db: {ns.db})\n  web UI:        http://{shown}:{port}/\n"
+          f"  OpenAI base:   http://{shown}:{port}/v1", file=sys.stderr)
+    uvicorn.run(app, host=host, port=port, log_level="warning")
 
 
 def cmd_provider(args: list[str]) -> None:
     if not args:
-        raise SystemExit("usage: provider add|list|rm|enable|disable|reset|set-key|limits|import")
+        raise SystemExit("usage: provider add|list|rm|enable|disable|reset|set-key|limits|caps|discover|import")
     sub, rest = args[0], args[1:]
     p = argparse.ArgumentParser(prog=f"airouter provider {sub}", add_help=False)
     p.add_argument("-db", default=_db_default())
@@ -266,6 +319,11 @@ def cmd_provider(args: list[str]) -> None:
         p.add_argument("-used-today", type=int, default=0)
         p.add_argument("-no-json-mode", action="store_true")
         p.add_argument("-no-system-role", action="store_true")
+        p.add_argument("-caps", default="", help="what the model takes besides text: vision, pdf, audio "
+                                                "(comma list). Empty = automatic (built-in guess or discovery)")
+    elif sub == "discover":
+        p.add_argument("-all", action="store_true")
+        p.add_argument("-force", action="store_true")
     elif sub == "limits":
         p.add_argument("-rpm", type=int, default=-1)
         p.add_argument("-rpd", type=int, default=-1)
@@ -286,6 +344,7 @@ def cmd_provider(args: list[str]) -> None:
             workers=ns.workers, used_today_hint=ns.used_today,
             json_mode=False if ns.no_json_mode else None,
             system_role=False if ns.no_system_role else None,
+            caps=[c for c in ns.caps.split(",") if c.strip()],
         )
         if ns.key_stdin:
             cfg.api_key = sys.stdin.readline().strip()
@@ -304,10 +363,46 @@ def cmd_provider(args: list[str]) -> None:
                 asd = "-" if s.asd == 0 else str(s.asd)
                 audio = f"{s.audio_sec_today}/{ash}/{asd}"
             owner = s.tenant_id or "shared"
-            rows.append(f"{s.id}\t{owner}\t{s.category}\t{s.name}\t{s.model}\t{s.state}\t{s.key_source}\t{s.used_today}/{rpd}\t{s.rpm}\t{s.tpm}\t{audio}\t{_fmt_dur(s.resets_in_seconds)}\t{s.reset_tz}")
-        print("ID\tOWNER\tCAT\tNAME\tMODEL\tSTATE\tKEY\tUSED/RPD\tRPM\tTPM\tAUDIO SEC (ASH/ASD)\tRESETS IN\tTZ")
+            caps = ",".join(s.caps) + (f" ({s.caps_source})" if s.caps and s.caps_source else "") if s.caps else "-"
+            rows.append(f"{s.id}\t{owner}\t{s.category}\t{s.name}\t{s.model}\t{caps}\t{s.state}\t{s.key_source}\t{s.used_today}/{rpd}\t{s.rpm}\t{s.tpm}\t{audio}\t{_fmt_dur(s.resets_in_seconds)}\t{s.reset_tz}")
+        print("ID\tOWNER\tCAT\tNAME\tMODEL\tCAPS\tSTATE\tKEY\tUSED/RPD\tRPM\tTPM\tAUDIO SEC (ASH/ASD)\tRESETS IN\tTZ")
         for row in rows:
             print(row)
+
+    elif sub == "caps":
+        if not rest:
+            raise SystemExit("usage: provider caps ID [vision,pdf,audio | none | auto]   (no value shows the current caps)")
+        id = int(rest[0])
+        spec = rest[1] if len(rest) > 1 else None
+        if spec is None:
+            for s in r.status(ns.tenant):
+                if s.id == id:
+                    print(f"provider #{id} ({s.name}): caps={s.caps} source={s.caps_source!r}")
+                    break
+            else:
+                raise SystemExit("no such provider")
+        elif spec.lower() == "auto":
+            (r.reset_tenant_provider_caps(ns.tenant, id) if ns.tenant else r.reset_provider_caps(id))
+            print(f"provider #{id}: capabilities are automatic again")
+        else:
+            caps = [] if spec.lower() == "none" else spec.split(",")
+            (r.set_tenant_provider_caps(ns.tenant, id, caps) if ns.tenant else r.set_provider_caps(id, caps))
+            print(f"provider #{id}: caps set to {caps or 'text only'}")
+
+    elif sub == "discover":
+        ids = [s.id for s in r.status(ns.tenant) if (s.tenant_id == ns.tenant if ns.tenant else True)] if ns.all else \
+              [int(x) for x in rest[:1]]
+        if not ids:
+            raise SystemExit("usage: provider discover ID | provider discover -all   (Ollama and OpenRouter only)")
+        for id in ids:
+            try:
+                caps, src = (r.discover_tenant_caps(ns.tenant, id, ns.force) if ns.tenant else r.discover_caps(id, ns.force))
+            except Exception as e:  # noqa: BLE001
+                if not ns.all:
+                    raise
+                print(f"provider #{id}: skipped ({e})")
+                continue
+            print(f"provider #{id}: caps={caps} source={src}")
 
     elif sub == "set-key":
         if not rest:
@@ -391,19 +486,49 @@ def cmd_provider(args: list[str]) -> None:
 
 def cmd_tenant(args: list[str]) -> None:
     if not args:
-        raise SystemExit("usage: tenant add NAME [-limit N] [-tz ZONE] | tenant list | tenant rotate NAME")
-    sub, rest = args[0], args[1:]
+        raise SystemExit("usage: tenant add NAME [-limit N] [-pool-only] [-tz ZONE] | tenant cap NAME [-limit N] "
+                         "[-pool-only|-no-pool-only] [-disable|-enable] | tenant list | tenant rotate NAME")
+    from .cli_ext import norm_bool_flags
+    sub, rest = args[0], norm_bool_flags(args[1:], ["pool-only", "history"])
     p = argparse.ArgumentParser(prog=f"airouter tenant {sub}", add_help=False)
     p.add_argument("-db", default=_db_default())
-    p.add_argument("-limit", type=int, default=0)
+    p.add_argument("-limit", type=int, default=None, help="tenant daily request limit (0 = unlimited)")
     p.add_argument("-tz", default="UTC")
+    p.add_argument("-pool-only", dest="pool_only", action="store_const", const=True, default=None,
+                   help="the cap counts only answers from the shared pool; own keys are free and keep working")
+    p.add_argument("-no-pool-only", dest="pool_only", action="store_const", const=False)
+    p.add_argument("-history", dest="history", action="store_const", const=True, default=None,
+                   help="save this tenant's requests and responses (-no-history: do not)")
+    p.add_argument("-no-history", dest="history", action="store_const", const=False)
+    p.add_argument("-disable", action="store_true")
+    p.add_argument("-enable", action="store_true")
     ns, rest = p.parse_known_args(rest)
     r = _open_router(ns.db)
     if sub == "add":
         if not rest:
             raise SystemExit("give a tenant id, e.g. tenant add acme")
-        t, key = r.create_tenant(Tenant(id=rest[0], tz=ns.tz, daily_request_limit=ns.limit))
+        t, key = r.create_tenant(Tenant(id=rest[0], tz=ns.tz, daily_request_limit=ns.limit or 0,
+                                        pool_only_cap=bool(ns.pool_only), no_history=ns.history is False))
         print(f'tenant "{t.id}" created.\nAPI key (shown once): {key}')
+    elif sub == "cap":
+        if not rest:
+            raise SystemExit("give a tenant id, e.g. tenant cap acme -limit 500")
+        cur = r.store.tenant_by_id(rest[0])
+        if cur is None:
+            raise SystemExit("no such tenant")
+        lim = cur.daily_request_limit if ns.limit is None else ns.limit  # only change what was given
+        pool = cur.pool_only_cap if ns.pool_only is None else ns.pool_only
+        dis = cur.disabled
+        if ns.disable:
+            dis = True
+        if ns.enable:
+            dis = False
+        if ns.history is not None:
+            r.set_tenant_history(rest[0], ns.history)
+        t = r.update_tenant_cap(rest[0], lim, pool, dis)
+        what = "unlimited" if t.daily_request_limit == 0 else f"{t.daily_request_limit}/day"
+        print(f'tenant "{t.id}": {what}' + (", counting only shared-pool answers" if t.pool_only_cap else "")
+              + (", DISABLED" if t.disabled else ""))
     elif sub == "rotate":
         if not rest:
             raise SystemExit("give a tenant id, e.g. tenant rotate acme")
@@ -411,10 +536,11 @@ def cmd_tenant(args: list[str]) -> None:
         print(f'new API key for "{rest[0]}" (shown once; the old key no longer works): {key}')
     elif sub == "list":
         ts = r.store.list_tenants()
-        print("ID\tTZ\tDAILY LIMIT\tCREATED")
+        print("ID\tTZ\tDAILY LIMIT\tCOUNTS\tHISTORY\tCREATED")
         for t in ts:
             created = time.strftime("%Y-%m-%d", time.gmtime(t.created_at))
-            print(f"{t.id}\t{t.tz}\t{t.daily_request_limit}\t{created}")
+            print(f"{t.id}\t{t.tz}\t{t.daily_request_limit}\t{'pool only' if t.pool_only_cap else 'all'}\t"
+                  f"{'off' if t.no_history else 'on'}\t{created}" + ("\tDISABLED" if t.disabled else ""))
     else:
         raise SystemExit(f"unknown tenant command: {sub}")
 
@@ -550,11 +676,15 @@ def cmd_me(args: list[str]) -> None:
   pick -preset P [-key-stdin] MODEL...   add several catalog models with one key
   ollama [add MODEL...]                  list server Ollama models, or add some
   limits ID [-rpm N -rpd N -tpm N -workers N -priority N]
+  caps ID [vision,pdf,audio|none|auto]  what a model can read besides text
+  discover ID                            ask Ollama / OpenRouter what a model can read
   set-key ID [-key-stdin]                replace a model's API key
   enable|disable|reset|rm ID
   import FILE.json | export              JSON file in / out
   usage [-day YYYY-MM-DD]                my usage
-  update [-name X] [-tz Z]               my profile
+  update [-name X] [-tz Z] [-history on|off]   my profile; -history off stops saving my requests
+  history [list|show ID|rm ID] [-conversation C] [-q TEXT] [-kind K] [-limit N]   my saved requests
+  conversations                          my saved conversations
   rotate-key                             new API key (the old one stops working)
 
 flags (before the command):
@@ -607,6 +737,11 @@ flags (before the command):
     sp.add_argument("-workers", type=int, default=-1)
     sp.add_argument("-priority", type=int, default=-1)
     sp.add_argument("-key-stdin", action="store_true")
+    sp.add_argument("-history", default="", help="(update) on | off")
+    sp.add_argument("-conversation", default="")
+    sp.add_argument("-q", default="")
+    sp.add_argument("-kind", default="")
+    sp.add_argument("-limit", type=int, default=20)
     sns, srest = sp.parse_known_args(sub_args)
 
     if cmd == "whoami":
@@ -690,7 +825,36 @@ flags (before the command):
         body = {}
         if sns.name: body["name"] = sns.name
         if sns.tz: body["tz"] = sns.tz
+        if sns.history:
+            if sns.history.lower() in ("on", "true"):
+                body["history"] = True
+            elif sns.history.lower() in ("off", "false"):
+                body["history"] = False
+            else:
+                raise SystemExit("-history must be on or off")
         pretty(call("PATCH", "/v1/me", body))
+    elif cmd == "caps":
+        if not srest:
+            raise SystemExit("expected one model id (see `me list`)")
+        spec = (srest[1] if len(srest) > 1 else "auto").strip().lower()
+        body = {"auto": True} if spec == "auto" else {"caps": [] if spec in ("none", "text") else spec.split(",")}
+        pretty(call("POST", f"/v1/me/providers/{srest[0]}/caps", body))
+    elif cmd == "discover":
+        if not srest:
+            raise SystemExit("expected one model id (see `me list`)")
+        pretty(call("POST", f"/v1/me/providers/{srest[0]}/discover"))
+    elif cmd == "history":
+        if len(srest) >= 2 and srest[0] == "show":
+            pretty(call("GET", f"/v1/history/{srest[1]}"))
+        elif len(srest) >= 2 and srest[0] == "rm":
+            pretty(call("DELETE", f"/v1/history/{srest[1]}"))
+        else:
+            from urllib.parse import urlencode
+            q = {"limit": sns.limit}
+            q.update({k: v for k, v in (("conversation_id", sns.conversation), ("q", sns.q), ("kind", sns.kind)) if v})
+            pretty(call("GET", "/v1/history?" + urlencode(q)))
+    elif cmd == "conversations":
+        pretty(call("GET", "/v1/conversations"))
     elif cmd == "rotate-key":
         pretty(call("POST", "/v1/me/rotate-key"))
     else:
@@ -702,8 +866,26 @@ flags (before the command):
 # ---------------------------------------------------------------------------
 
 
+def cmd_history(args: list[str]) -> None:
+    from .cli_ext import cmd_history as _impl
+    _impl(args, _open_router, _print_error)
+
+
+def cmd_voice(args: list[str]) -> None:
+    from .cli_ext import cmd_voice as _impl
+    _impl(args, _open_router, _print_error)
+
+
+def cmd_version(args: list[str]) -> None:
+    from . import __version__
+    print("airouter", __version__)
+
+
 COMMANDS = {
     "ask": cmd_ask,
+    "history": cmd_history,
+    "voice": cmd_voice,
+    "version": cmd_version,
     "speak": cmd_speak,
     "transcribe": cmd_transcribe,
     "serve": cmd_serve,
@@ -725,6 +907,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(USAGE_TEXT)
         return 0 if argv else 2
     cmd, rest = argv[0], argv[1:]
+    if cmd in ("-v", "--version"):
+        cmd = "version"
     handler = COMMANDS.get(cmd)
     if handler is None:
         print(USAGE_TEXT)
