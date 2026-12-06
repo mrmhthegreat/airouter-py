@@ -3,13 +3,13 @@
 #   docker run -p 8080:8080 -v "$(pwd)/data:/data" -e AIROUTER_SECRET="$(openssl rand -hex 32)" airouter-py
 # poppler-utils lets PDFs be read as text; ffmpeg lets audio be converted to mp3/opus.
 # Delete either line below for a smaller image: airouter then answers with a clear message instead.
-FROM python:3.12-slim AS build
+FROM python:3.15-slim AS build
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY airouter ./airouter
 RUN pip install --no-cache-dir build && python -m build --wheel --outdir /wheels
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends poppler-utils ffmpeg \
  && rm -rf /var/lib/apt/lists/*
