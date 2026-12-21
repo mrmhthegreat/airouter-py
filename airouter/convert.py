@@ -1,6 +1,4 @@
 """Audio conversion helpers (ffmpeg) and PCM -> WAV.
-
-Python port of ``pkg/router/convert.go``.
 """
 from __future__ import annotations
 

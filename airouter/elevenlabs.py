@@ -1,6 +1,6 @@
 """A small ElevenLabs API client: text to speech, voices, voice cloning and speech to text.
 
-Python port of ``pkg/elevenlabs``. Standalone on purpose: it knows nothing about the router, so it
+Standalone on purpose: it knows nothing about the router, so it
 can be used alone and tested against a mock server. The router (:mod:`airouter.speak`,
 :mod:`airouter.voices`) builds on it.
 
@@ -10,12 +10,13 @@ of ``Authorization: Bearer``, voices addressed by id, and a different body for t
 from __future__ import annotations
 
 import json
-import uuid
 from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
 
 import requests
+
+from .ratelimit import parse_retry_after
 
 DEFAULT_BASE_URL = "https://api.elevenlabs.io"
 
@@ -112,11 +113,8 @@ class Client:
                                     files=files, timeout=self.timeout)
         body = resp.content[:limit]
         if resp.status_code // 100 != 2:
-            try:
-                ra = float(resp.headers.get("Retry-After", "") or 0)
-            except ValueError:
-                ra = 0.0
-            raise APIError(resp.status_code, body.decode("utf-8", "replace"), ra)
+            raise APIError(resp.status_code, body.decode("utf-8", "replace"),
+                           parse_retry_after(resp.headers.get("Retry-After", "")))
         return body, resp.headers
 
     def speak(self, o: SpeakOptions) -> tuple[bytes, str]:
@@ -203,7 +201,6 @@ class Client:
         return d.get("text", ""), d.get("language_code", "") or ""
 
 
-_ = uuid  # (kept for parity: Go builds its own multipart boundary)
 
 __all__ = ["Client", "APIError", "VoiceSettings", "SpeakOptions", "Voice", "Sample", "CloneOptions",
            "CloneResult", "DEFAULT_BASE_URL"]

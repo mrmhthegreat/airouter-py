@@ -205,3 +205,58 @@ def test_speak_voice_settings_and_max_wait_are_sent(env, capsys, mock, tmp_path)
     run(["speak", "-o", str(f), "-voice", RACHEL, "-stability", "0.4", "-speed", "1.05", "-max-wait", "3s", "hello"])
     assert mock.requests[-1]["voice_settings"] == {"stability": 0.4, "speed": 1.05}
     assert f.read_bytes()[:4] == b"RIFF"
+
+
+# ---- knowledge, limits, import -----------------------------------------------------
+
+
+def _cli(*args):
+    from airouter import cli
+    try:
+        return cli.main(list(args)) or 0
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            print(e.code)
+            return 1
+        return e.code or 0
+
+
+def test_knowledge_command_keeps_its_data_between_runs(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AIROUTER_DB", str(tmp_path / "k.db"))
+    (tmp_path / "hr.md").write_text("# Leave\n\nTwenty days of paid leave.\n")
+    assert _cli("knowledge", "create", "Office", "docs") == 0
+    assert _cli("knowledge", "add", "office-docs", "hr.md", "missing.md", "-meta", "dep=hr") == 1
+    out = capsys.readouterr()
+    assert "hr.md: added, 1 chunks" in out.out and "no embedding provider" in out.out and "missing.md: No such file" in out.err
+    assert _cli("knowledge", "list") == 0 and "none: keyword search only" in capsys.readouterr().out
+    assert _cli("knowledge", "docs", "office-docs") == 0 and "dep=hr" in capsys.readouterr().out
+    assert _cli("knowledge", "search", "office-docs", "paid leave", "-filter", "dep=hr", "-k", "1") == 0
+    assert "[1] hr.md · Leave" in capsys.readouterr().out
+    assert _cli("knowledge", "rm", "office-docs") == 0 and _cli("knowledge", "rm", "office-docs") == 1
+    assert _cli("knowledge", "bogus") == 1 and _cli("knowledge") == 1
+
+
+def test_provider_import_twice_and_shared_limits(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AIROUTER_DB", str(tmp_path / "p.db"))
+    f = tmp_path / "p.json"
+    f.write_text('[{"preset":"groq","model":"m1","api_key":"k1"}]')
+    assert _cli("provider", "import", str(f)) == 0
+    f.write_text('{"providers":[{"preset":"groq","model":"m1","rpm":9}]}')  # no name, no key: the stored key stays
+    assert _cli("provider", "import", str(f)) == 0
+    assert _cli("provider", "limits", "1", "-rpd", "50") == 0
+    from airouter import cli
+    p, = cli._open_router(str(tmp_path / "p.db")).store.list_providers()
+    assert (p.name, p.api_key, p.rpm, p.rpd) == ("groq-m1", "k1", 9, 50)
+    f.write_text("{}")
+    assert _cli("provider", "import", str(f)) == 1 and _cli("provider", "limits", "77", "-rpd", "1") == 1
+
+
+def test_env_file_in_the_current_folder_is_loaded(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AIROUTER_DB", "x")
+    monkeypatch.delenv("AIROUTER_DB")
+    (tmp_path / ".env").write_text(f"AIROUTER_DB={tmp_path / 'from-env.db'}\n")
+    assert _cli("usage") == 0
+    assert (tmp_path / "from-env.db").exists()

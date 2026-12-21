@@ -39,10 +39,11 @@ pre{background:var(--code);border:1px solid var(--line);border-radius:var(--r);p
 nav{background:var(--ink);color:var(--ink-text);padding:18px 12px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh}
 .brand{display:flex;align-items:center;gap:10px;padding:2px 8px 18px;font:700 17px var(--mono);color:#fff;letter-spacing:-.02em}
 .brand svg{width:26px;height:26px;stroke:#9fb0ff;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-nav>button{display:flex;align-items:center;gap:10px;background:none;border:0;padding:8px 10px;border-radius:7px;color:var(--ink-text);cursor:pointer;text-align:left;font-weight:500}
-nav>button svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
-nav>button:hover{background:var(--ink2)}
-nav>button[aria-current="page"]{background:#2b3a66;color:#fff}
+.navbtns{display:flex;flex-direction:column;gap:2px}
+.navbtns button{display:flex;align-items:center;gap:10px;background:none;border:0;padding:8px 10px;border-radius:7px;color:var(--ink-text);cursor:pointer;text-align:left;font-weight:500}
+.navbtns button svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+.navbtns button:hover{background:var(--ink2)}
+.navbtns button[aria-current="page"]{background:#2b3a66;color:#fff}
 nav .who{margin-top:auto;padding:10px;border-top:1px solid var(--ink-line);font-size:12.5px;color:var(--ink-mute);word-break:break-word}
 nav .who b{display:block;color:var(--ink-text);font-weight:600;margin-bottom:8px}
 nav .who .row{gap:6px}
@@ -63,7 +64,7 @@ main{padding:26px clamp(16px,3.5vw,40px) 48px;min-width:0;max-width:1240px;width
 .btn.danger{color:var(--bad)}
 .btn.small{padding:3px 9px;font-size:12.5px}
 .btn:disabled{opacity:.5;cursor:default}
-input[type=text],input[type=password],input[type=search],select,textarea{background:var(--panel);border:1px solid var(--line2);border-radius:7px;padding:7px 10px;width:100%}
+input[type=text],input[type=password],input[type=search],input[type=number],select,textarea{background:var(--panel);border:1px solid var(--line2);border-radius:7px;padding:7px 10px;width:100%}
 input:focus,select:focus,textarea:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 textarea{resize:vertical;line-height:1.5}
 label{display:block;font-size:12.5px;font-weight:600;color:var(--mute);margin:0 0 4px}
@@ -110,12 +111,25 @@ tbody tr.click{cursor:pointer}tbody tr.click:hover td{background:var(--sub)}
 .log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:16px}
 .msg{max-width:84%;padding:9px 13px;border-radius:12px;white-space:pre-wrap;word-break:break-word;border:1px solid var(--line);background:var(--sub)}
 .msg.user{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.msg.assistant{align-self:flex-start;cursor:copy}
+.msg.assistant{align-self:flex-start}
 .msg.error{border-color:var(--bad);color:var(--bad);background:var(--bad-soft)}
 .msg.typing{color:var(--mute)}
+.msg.note{align-self:center;cursor:default;color:var(--mute);font-size:13px;max-width:90%}
 .msg .atts{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px}
 .msg.user .chip{background:rgba(255,255,255,.2);color:inherit}
-.msg .meta{margin-top:6px;font-size:12px;color:var(--faint)}
+.msg .meta{margin-top:6px;font-size:12px;color:var(--faint);display:flex;gap:4px 10px;flex-wrap:wrap;align-items:center}
+.linkbtn{border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer}.linkbtn:hover{text-decoration:underline}
+/* formatted answers */
+.md{white-space:normal;line-height:1.6}
+.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
+.md p,.md ul,.md ol,.md blockquote,.md table{margin:0 0 10px}
+.md ul,.md ol{padding-left:22px}.md li{margin:2px 0}.md li>ul,.md li>ol{margin:2px 0}
+.md h3,.md h4{margin:14px 0 6px;font-size:15.5px}.md h4{font-size:14.5px}
+.md blockquote{border-left:3px solid var(--line2);padding-left:10px;color:var(--mute)}
+.md table{width:auto;display:block;overflow:auto}.md th,.md td{padding:5px 10px;border:1px solid var(--line)}
+.md a{color:var(--accent)}
+.codebox{position:relative;margin:0 0 10px}.codebox pre{margin:0;padding-right:62px;background:var(--code)}
+.codebox .btn{position:absolute;top:6px;right:6px}
 .composer{border-top:1px solid var(--line);padding:12px 14px;position:relative}
 .composer.drag{background:var(--accent-soft)}
 .pending{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
@@ -129,6 +143,9 @@ tbody tr.click{cursor:pointer}tbody tr.click:hover td{background:var(--sub)}
 .sendrow textarea{min-height:42px;max-height:200px}
 .opts{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:12.5px}
 .opts select{width:auto;padding:3px 8px;font-size:12.5px}
+.opts .grow{min-width:0}
+.settings{border-top:1px solid var(--line);margin-top:10px;padding-top:10px;display:grid;gap:10px}
+.settings .opts{margin:0}
 
 /* route trace */
 .trace{display:flex;flex-direction:column;gap:0;margin:10px 0 4px;padding-left:4px}
@@ -155,10 +172,35 @@ tbody tr.click{cursor:pointer}tbody tr.click:hover td{background:var(--sub)}
 .nums{font-size:12px;color:var(--mute);margin-top:4px}
 .rail .state{text-align:right;font-weight:500;font-size:13px}
 
+/* knowledge */
+.kgrid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;align-items:start}
+.kmain{display:grid;gap:12px;min-width:0}
+.drop{border:2px dashed var(--line2);text-align:center;cursor:pointer;color:var(--mute);transition:border-color .12s,background .12s}
+.drop:hover,.drop:focus-visible,.drop.over{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);outline:none}
+.drop b{color:var(--text)}
+.uplog:empty{display:none}
+.uplog{margin:10px 0 0;padding:0;list-style:none;text-align:left;font-size:13px}
+.uplog li{padding:2px 0}.uplog .bad{color:var(--bad);background:none}.uplog .good{color:var(--ok)}
+.kopts{display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center;margin-top:12px;text-align:left;font-size:13px;color:var(--mute)}
+.kopts label{display:flex;gap:6px;align-items:center;margin:0;font-weight:500;font-size:13px}
+.kopts input[type=text],.kopts select{width:auto;min-width:150px;padding:5px 8px;font-size:13px}
+.urlrow{display:flex;gap:8px}.urlrow input{flex:1}
+.lbl{font-size:11.5px;padding:0 7px}
+.answer.live::after{content:"";display:inline-block;width:7px;height:1em;vertical-align:-2px;margin-left:2px;background:var(--accent);opacity:.7;animation:blink 1s steps(2) infinite}
+@media (prefers-reduced-motion:reduce){.answer.live::after{animation:none}}
+@keyframes blink{50%{opacity:0}}
+.answer{font-size:15px}
+.cite{border:0;background:var(--accent-soft);color:var(--accent);border-radius:4px;padding:0 5px;font-weight:650;cursor:pointer;font:inherit;font-size:12.5px}
+.srcitem{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-top:8px;background:var(--panel)}
+.srcitem summary{cursor:pointer;font-weight:550;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.srcitem.unused summary{color:var(--mute);font-weight:450}
+.srctext{white-space:pre-wrap;margin:8px 0 0;color:var(--text);font-size:13.5px;line-height:1.55;max-height:260px;overflow:auto}
+@media(max-width:760px){.kgrid{grid-template-columns:1fr}}
 /* dialogs, toast, drawer */
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);padding:20px;max-width:440px;width:92%;box-shadow:var(--shadow2)}
 dialog.wide{max-width:760px}
 dialog::backdrop{background:rgba(10,15,24,.55)}
+.toast.bad{background:var(--bad);cursor:pointer}
 .toast{position:fixed;bottom:20px;right:20px;background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;font-size:13.5px;box-shadow:var(--shadow2);max-width:360px;white-space:pre-wrap;z-index:50}
 .detail h3{margin:14px 0 6px}
 .detail .box{background:var(--sub);border:1px solid var(--line);border-radius:7px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto}
@@ -168,12 +210,17 @@ dialog::backdrop{background:rgba(10,15,24,.55)}
 
 @media(max-width:1020px){.chatgrid{grid-template-columns:200px minmax(0,1fr)}.routecol{display:none}}
 @media(max-width:780px){
-  .shell{grid-template-columns:1fr}
-  nav{flex-direction:row;flex-wrap:wrap;height:auto;position:static;padding:8px;gap:2px}
-  .brand{padding:0 8px}nav .who{margin:0 0 0 auto;border:0;padding:4px 8px}nav .who b{display:none}
-  nav>button span{display:none}
-  .chatgrid{grid-template-columns:1fr}.convs{max-height:150px}
-  .rail{grid-template-columns:12px 1fr}.rail .state{text-align:left}
+  .shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  nav{display:grid;grid-template-columns:1fr auto;height:auto;z-index:20;padding:8px 8px 0;gap:4px}
+  nav .brand{padding:4px 8px}nav .who{margin:0;border:0;padding:0;order:0}nav .who b{display:none}
+  nav .brand,nav .who{grid-row:1}
+  .navbtns{grid-column:1/-1;display:flex!important;flex-direction:row!important;overflow-x:auto;scrollbar-width:none}
+  .navbtns button{flex:1 0 auto;flex-direction:column;gap:2px!important;padding:6px 9px!important;font-size:11px;border-radius:7px 7px 0 0!important}
+  .chatgrid{grid-template-columns:minmax(0,1fr)}.convs{max-height:132px}.lead{margin-bottom:14px}
+  .chatbox{min-height:60vh;max-height:none}.log{min-height:240px}.msg{max-width:94%}
+  .rail{grid-template-columns:12px minmax(0,1fr)}.rail>*{grid-column:2}.rail>.dot{grid-column:1}.rail .state{text-align:left}
+  .tabs{display:flex;overflow-x:auto;max-width:100%}.tabs button{flex:none}
+  .toast{left:16px;right:16px;max-width:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -195,12 +242,15 @@ dialog::backdrop{background:rgba(10,15,24,.55)}
 <div id="app" class="shell hidden">
   <nav aria-label="Sections">
     <div class="brand"><svg viewBox="0 0 24 24"><path d="M4 7h6l4 10h6M4 17h6l1.5-3.7M14 7h6M17 4l3 3-3 3M17 14l3 3-3 3"/></svg>airouter</div>
+    <div class="navbtns">
     <button data-tab="chat" aria-current="page"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Chat</span></button>
     <button data-tab="history"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v4l3 2"/></svg><span>History</span></button>
+    <button data-tab="knowledge"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5zM4 19a2 2 0 0 1 2-2h13M9 7h6"/></svg><span>Knowledge</span></button>
     <button data-tab="models"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/></svg><span>My models</span></button>
     <button data-tab="usage"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Usage</span></button>
-    <button data-tab="connect"><svg viewBox="0 0 24 24"><path d="M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8"/></svg><span>Connect an app</span></button>
+    <button data-tab="connect"><svg viewBox="0 0 24 24"><path d="M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8"/></svg><span>Connect</span></button>
     <button data-tab="admin" id="adminTab" class="hidden"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/></svg><span>Admin</span></button>
+    </div>
     <div class="who"><b id="who"></b>
       <div class="row"><button id="logout" class="btn ghost small">Sign out</button><button id="themeBtn" class="btn ghost small" aria-label="Switch light or dark theme">Theme</button></div></div>
   </nav>
@@ -220,17 +270,30 @@ dialog::backdrop{background:rgba(10,15,24,.55)}
               <button class="btn ghost" id="attachBtn" title="Attach images, PDFs, audio or text files" aria-label="Attach files">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M21 11l-9.2 9.2a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2L9.3 17.6a1.8 1.8 0 0 1-2.6-2.6l8.4-8.4"/></svg></button>
               <input type="file" id="fileIn" multiple class="hidden" accept="image/*,application/pdf,audio/*,text/*,.md,.csv,.json,.yaml,.yml,.xml,.log,.sql,.go,.py,.js,.ts,.tsx,.jsx,.java,.c,.cpp,.cs,.rs,.rb,.php,.sh">
-              <textarea id="prompt" rows="1" placeholder="Message. Enter to send, Shift+Enter for a new line. Drop or paste files to attach." aria-label="Message"></textarea>
+              <textarea id="prompt" rows="1" placeholder="Ask anything" title="Enter to send, Shift+Enter for a new line. Drop or paste files to attach them." aria-label="Message"></textarea>
               <button class="btn" id="send">Send</button>
             </div>
             <div class="opts">
               <label class="inline">Model <select id="model"><option value="auto">auto</option></select></label>
-              <label class="inline">If no model reads a file <select id="attMode"><option value="">best available</option><option value="native">only models that read the file</option><option value="text">convert PDFs to text</option></select></label>
-              <label class="inline"><input type="checkbox" id="replay" checked> Remember earlier turns</label>
-              <label class="inline"><input type="checkbox" id="saveChat" checked> Save this chat</label>
-              <label class="inline"><input type="checkbox" id="jsonMode"> JSON answer</label>
-              <details><summary class="muted" style="cursor:pointer">System prompt</summary><textarea id="sys" rows="2" style="margin-top:6px;min-width:280px" aria-label="System prompt"></textarea></details>
-              <span id="chatErr" class="err"></span>
+              <button class="btn ghost small" type="button" id="setBtn" aria-expanded="false" aria-controls="chatSettings">Settings</button>
+              <span id="chatErr" class="err"></span><span id="ctxInfo" class="muted"></span>
+            </div>
+            <div class="settings hidden" id="chatSettings">
+              <div class="opts">
+                <label class="inline" title="How earlier messages of this chat are sent along">Memory <select id="memMode"><option value="recent">Last turns</option><option value="summary" selected>Smart: summary + last turns</option><option value="off">Off</option></select></label>
+                <label class="inline" title="Turns kept word for word">Turns <input type="number" id="memTurns" min="1" max="50" value="6" style="width:66px;padding:3px 6px"></label>
+                <label class="inline" title="Most characters of earlier chat sent with a message (about 4 characters per token)">Limit <input type="number" id="memChars" min="2000" max="400000" step="1000" value="60000" style="width:92px;padding:3px 6px"> characters</label>
+              </div>
+              <div class="opts">
+                <label class="inline">If no model reads a file <select id="attMode"><option value="">best available</option><option value="native">only models that read the file</option><option value="text">convert PDFs to text</option></select></label>
+                <label class="inline"><input type="checkbox" id="saveChat" checked> Save this chat</label>
+                <label class="inline"><input type="checkbox" id="jsonMode"> JSON answer</label>
+              </div>
+              <div><label for="sys">System prompt</label><textarea id="sys" rows="2" placeholder="For example: Answer briefly, in Urdu."></textarea></div>
+              <div class="opts">
+                <button class="btn ghost small" type="button" id="sumNow" title="Write a summary of this chat now and show it">Summarize this chat</button>
+                <button class="btn ghost small" type="button" id="forkChat" title="Start a new chat that carries this one forward as a summary">Continue in a new chat</button>
+              </div>
             </div>
           </div>
         </div>
@@ -255,16 +318,52 @@ dialog::backdrop{background:rgba(10,15,24,.55)}
       <div class="row" style="margin-top:12px"><button class="btn ghost" id="hMore">Load more</button></div>
     </section>
 
+    <!-- KNOWLEDGE -->
+    <section id="tab-knowledge" class="hidden">
+      <div class="pagehead"><div><h2>Knowledge</h2><p class="lead">Add your own documents, then ask questions. Answers come only from your files, and each fact shows where it was found. Everything stays in your account.</p></div></div>
+      <div class="kgrid">
+        <aside class="card convs" aria-label="Knowledge bases"><button class="btn small new" id="kbNew">New knowledge base</button><div id="kbList"></div></aside>
+        <div class="kmain" id="kbMain">
+          <div class="card pad" id="kbHead"></div>
+          <div class="card pad drop" id="kbDrop" tabindex="0" role="button" aria-label="Add documents"><div><b>Drop files here</b> or click to choose them</div><div class="faint" style="font-size:13px;margin-top:2px">PDF, Word, HTML, Markdown or text. Up to 20 MB each.</div></div>
+          <div class="notice hidden" id="kbWords" style="margin:0"></div>
+          <div class="card pad" id="kbAddOpts">
+            <div class="urlrow"><input type="text" id="kbUrl" placeholder="Or paste a web page address, like https://example.com/help" aria-label="Web page address"><button class="btn" id="kbUrlGo">Add page</button></div>
+            <div class="kopts">
+              <label>Labels <input type="text" id="kbLabels" placeholder="department=hr, year=2025" title="Your own labels for what you add next. You can search only files with a label." aria-label="Labels for the files you add"></label>
+              <label>Scanned PDFs <select id="kbOcr" aria-label="How to read scanned PDFs"><option value="">Read with tesseract if installed</option><option value="vision">Read with a vision model</option><option value="off">Skip scanned pages</option></select></label>
+            </div>
+            <ul class="uplog" id="kbUp"></ul>
+          </div>
+          <input type="file" id="kbFile" multiple hidden accept=".pdf,.docx,.html,.htm,.md,.markdown,.txt,.text,.csv,.json,.log,.yaml,.yml">
+          <div class="card tablewrap"><table><thead><tr><th>File</th><th>Labels</th><th>Type</th><th>Passages</th><th>Added</th><th></th></tr></thead><tbody id="kbDocs"></tbody></table><div id="kbDocsEmpty" class="empty hidden">No documents yet. Add some above.</div></div>
+          <div class="card pad" id="kbAsk">
+            <label for="kbQ">Ask your documents</label>
+            <div class="row"><div class="grow" style="flex:1 1 300px"><input type="text" id="kbQ" placeholder="For example: How do I clear error ERR-4021?"></div>
+              <div><select id="kbMode" aria-label="How to search" style="width:auto"><option value="hybrid">Meaning and exact words</option><option value="vector">Meaning only</option><option value="keyword">Exact words only</option></select></div>
+              <button class="btn" id="kbGo">Ask</button><button class="btn ghost" id="kbFind" title="Show the matching passages without asking a model">Find passages</button></div>
+            <div class="kopts">
+              <label>Only files labelled <input type="text" id="kbFilter" placeholder="department=hr" aria-label="Only search files with these labels"></label>
+              <label><input type="checkbox" id="kbRerank"> Double-check the best matches with a model</label>
+              <label title="Code checks that the answer cites its sources and that every number in it is in them"><input type="checkbox" id="kbVerify"> Check numbers and citations</label>
+              <button class="btn ghost small" id="kbNewTopic" type="button" title="Follow-up questions are read in the light of the earlier ones. Start fresh to forget them.">New topic</button>
+            </div>
+            <div id="kbOut" style="margin-top:14px"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- MODELS -->
     <section id="tab-models" class="hidden">
       <div class="pagehead"><div><h2>My models</h2><p class="lead">Models, keys and limits you add here are yours alone and are tried before shared models. Mark what each model can read so attachments only go to models that understand them.</p></div></div>
-      <div id="actAs" class="row hidden" style="margin-bottom:12px"><div style="min-width:220px"><label for="actTenant">Managing models for tenant</label><select id="actTenant"></select></div></div>
+      <div id="actAs" class="row hidden" style="margin-bottom:12px"><div style="min-width:220px"><label for="actTenant">Managing models for tenant</label><select id="actTenant"></select></div><p class="muted" style="margin:0;align-self:flex-end">These models belong to that tenant only. For models everyone can use, open the Admin tab.</p></div>
       <div class="card tablewrap"><table id="myTable"></table><div id="myEmpty" class="empty hidden">You have no models of your own yet. Add some below.</div></div>
       <p id="sharedNote" class="muted" style="margin:10px 0 0"></p>
 
       <h2 style="margin-top:28px;font-size:17px">Add models</h2>
       <div class="tabs" id="addTabs" role="group" aria-label="Where to add models from" style="margin-top:10px">
-        <button data-p="list" aria-pressed="true">From the list</button><button data-p="ollama" aria-pressed="false">Ollama (local)</button><button data-p="json" aria-pressed="false">JSON file</button>
+        <button data-p="list" aria-pressed="true">From the list</button><button data-p="own" aria-pressed="false">My own model</button><button data-p="ollama" aria-pressed="false">Ollama (local)</button><button data-p="json" aria-pressed="false">JSON file</button>
       </div>
       <div class="card pad" id="pane-list">
         <div class="row" style="align-items:flex-end">
@@ -273,6 +372,19 @@ dialog::backdrop{background:rgba(10,15,24,.55)}
         </div>
         <div id="catModels" style="margin:14px 0"></div>
         <div class="row"><button class="btn" id="catAdd">Add selected models</button><button class="btn ghost small" id="catAll">Select all</button><span id="catMsg" class="muted"></span></div>
+      </div>
+      <div class="card pad hidden" id="pane-own">
+        <p class="muted" style="margin-top:0">A model that is not in the list. Choose its provider, type the exact model id from the provider's console and paste your key.</p>
+        <div class="row" style="align-items:flex-end">
+          <div style="min-width:170px"><label for="oProv">Provider</label><select id="oProv"></select></div>
+          <div class="grow" style="min-width:210px"><label for="oModel">Model id</label><input id="oModel" type="text" placeholder="for example openai/gpt-oss-20b"></div>
+          <div class="grow hidden" id="oUrlBox" style="min-width:210px"><label for="oUrl">Base URL <span class="faint">(optional)</span></label><input id="oUrl" type="text" placeholder="https://api.example.com/v1"></div>
+        </div>
+        <div class="row" style="align-items:flex-end;margin-top:10px">
+          <div class="grow" style="min-width:240px"><label for="oKey">Your API key</label><input id="oKey" type="password" autocomplete="off"></div>
+          <label class="inline"><input type="checkbox" id="oImage"> Images</label><label class="inline"><input type="checkbox" id="oPdf"> PDFs</label><label class="inline"><input type="checkbox" id="oAudio"> Audio</label>
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="oAdd">Add model</button><span id="oMsg" class="muted" style="white-space:pre-wrap"></span></div>
       </div>
       <div class="card pad hidden" id="pane-ollama">
         <p class="muted" id="ollamaInfo" style="margin-top:0">Checking Ollama…</p><div id="ollamaModels"></div>
@@ -296,11 +408,11 @@ dialog::backdrop{background:rgba(10,15,24,.55)}
     <section id="tab-connect" class="hidden">
       <div class="pagehead"><div><h2>Connect an app</h2><p class="lead">airouter speaks the OpenAI API. Point any OpenAI SDK, editor plugin or tool at this base URL and use your airouter key.</p></div></div>
       <div class="card pad">
-        <label>Base URL</label><pre id="baseUrl"></pre>
+        <label>Base URL</label><div class="codebox"><pre id="baseUrl"></pre><button class="btn ghost small" id="copyUrl" type="button">Copy</button></div>
         <div class="tabs" id="snipTabs" role="group" aria-label="Example">
-          <button data-s="curl" aria-pressed="true">curl</button><button data-s="image" aria-pressed="false">Image</button><button data-s="upload" aria-pressed="false">File upload</button><button data-s="python" aria-pressed="false">Python</button><button data-s="js" aria-pressed="false">JavaScript</button><button data-s="history" aria-pressed="false">History</button><button data-s="env" aria-pressed="false">Env vars</button>
+          <button data-s="curl" aria-pressed="true">curl</button><button data-s="image" aria-pressed="false">Image</button><button data-s="upload" aria-pressed="false">File upload</button><button data-s="python" aria-pressed="false">Python</button><button data-s="js" aria-pressed="false">JavaScript</button><button data-s="knowledge" aria-pressed="false">Knowledge</button><button data-s="history" aria-pressed="false">History</button><button data-s="env" aria-pressed="false">Env vars</button>
         </div>
-        <div style="text-align:right"><button class="btn ghost small" id="copySnip">Copy</button></div>
+        <div class="row" style="justify-content:flex-end;margin-bottom:6px"><button class="btn ghost small" id="showKeyBtn" type="button">Show key</button><button class="btn ghost small" id="copySnip" type="button">Copy</button></div>
         <pre id="snip"></pre>
         <label class="inline" style="margin:0 0 12px"><input type="checkbox" id="saveMine" checked> Save my requests and answers in History</label>
         <p class="muted" style="margin:0">Use <code>model: "auto"</code> to let airouter choose. Add <code>conversation_id</code> to save and continue a conversation on the server. If every model is busy you get HTTP 503 with a <code>Retry-After</code> header.</p>
@@ -313,9 +425,41 @@ dialog::backdrop{background:rgba(10,15,24,.55)}
         <div class="row"><button class="btn" id="bootstrap">Add free-tier models</button><label class="inline"><input type="checkbox" id="storeKeys" checked> Save server environment keys in the database</label></div></div>
       <div class="kpis" id="admKpis"></div>
       <div class="card tablewrap"><table id="provTable"></table></div>
+      <p id="bootMsg" class="muted" style="white-space:pre-wrap;margin:10px 0 0"></p>
+
+      <h2 style="margin-top:28px;font-size:17px">Add models for everyone</h2>
+      <p class="muted" style="margin:6px 0 0">These join the shared pool that every tenant can use. Paste a key here; no server environment variable is needed.</p>
+      <div class="tabs" id="admAddTabs" role="group" aria-label="Where to add shared models from" style="margin-top:10px">
+        <button data-p="list" aria-pressed="true">From the list</button><button data-p="custom" aria-pressed="false">My own model</button>
+      </div>
+      <div class="card pad" id="admPane-list">
+        <div class="row" style="align-items:flex-end">
+          <div style="min-width:180px"><label for="admProv">Provider</label><select id="admProv"></select></div>
+          <div class="grow" style="min-width:240px"><label for="admKey" id="admKeyLbl">API key</label><input id="admKey" type="password" autocomplete="off" placeholder="Paste the key. It is stored encrypted and not shown again."></div>
+        </div>
+        <div id="admModels" style="margin:14px 0"></div>
+        <div class="row"><button class="btn" id="admAdd">Add selected models</button><button class="btn ghost small" id="admAll">Select all</button><span id="admMsg" class="muted" style="white-space:pre-wrap"></span></div>
+      </div>
+      <div class="card pad hidden" id="admPane-custom">
+        <p class="muted" style="margin-top:0">Any model your provider offers, even one that is not in the list. Pick a provider to fill in its address, or give the address of any OpenAI-compatible service.</p>
+        <div class="row" style="align-items:flex-end">
+          <div style="min-width:170px"><label for="cPreset">Provider</label><select id="cPreset"></select></div>
+          <div class="grow" style="min-width:230px"><label for="cUrl">Base URL <span class="faint">(only for “other”)</span></label><input id="cUrl" type="text" placeholder="https://api.example.com/v1"></div>
+          <div class="grow" style="min-width:200px"><label for="cModel">Model id</label><input id="cModel" type="text" placeholder="exact id from the provider's console"></div>
+        </div>
+        <div class="row" style="align-items:flex-end;margin-top:10px">
+          <div class="grow" style="min-width:240px"><label for="cKey">API key</label><input id="cKey" type="password" autocomplete="off"></div>
+          <div style="min-width:120px"><label for="cRpm">Requests/min <span class="faint">(0 = none)</span></label><input id="cRpm" type="number" min="0" value="0"></div>
+          <div style="min-width:120px"><label for="cRpd">Requests/day</label><input id="cRpd" type="number" min="0" value="0"></div>
+        </div>
+        <div class="row" style="margin-top:10px"><span class="muted">Can read:</span>
+          <label class="inline"><input type="checkbox" id="cImage"> Images</label><label class="inline"><input type="checkbox" id="cPdf"> PDFs</label><label class="inline"><input type="checkbox" id="cAudio"> Audio</label></div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="cAdd">Add model</button><span id="cMsg" class="muted" style="white-space:pre-wrap"></span></div>
+      </div>
+
       <h2 style="margin-top:28px;font-size:17px">Tenants</h2>
       <div class="card pad" style="margin-top:10px">
-        <div class="row" style="margin-bottom:12px"><input type="text" id="newTenant" placeholder="New tenant id, for example my-app" style="max-width:280px"><input type="text" id="newLimit" placeholder="Daily limit (0 = none)" style="max-width:190px"><button class="btn" id="addTenant">Create tenant</button></div>
+        <div class="row" style="margin-bottom:12px"><input type="text" id="newTenant" placeholder="New tenant id, for example my-app" style="max-width:280px"><input type="text" id="newLimit" placeholder="Daily limit (0 = none)" style="max-width:190px"><button class="btn" id="addTenant">Create tenant</button><span id="tenantMsg" class="err"></span></div>
         <div id="newKey" class="hidden"></div>
         <div class="tablewrap"><table id="tenantTable"></table></div>
       </div>
@@ -342,6 +486,15 @@ dialog::backdrop{background:rgba(10,15,24,.55)}
   <div class="row" style="margin-top:14px;justify-content:space-between"><span class="row"><button class="btn ghost" id="inDetect" type="button">Ask the provider</button><button class="btn ghost" value="auto" title="Forget what was set by hand and use what the provider reports">Use automatic</button></span><span class="row"><button class="btn ghost" value="cancel">Cancel</button><button class="btn" value="ok">Save</button></span></div>
 </form></dialog>
 
+<dialog id="kbDlg"><form method="dialog" id="kbForm">
+  <h3 style="font-size:16px;margin-bottom:4px">New knowledge base</h3>
+  <p class="muted" style="margin:0 0 10px">A knowledge base is a set of documents you ask questions about, for example "Office manuals". Its first document decides which embedding model it uses. Without an embedding model it finds passages by their words.</p>
+  <label for="kbName">Name</label><input type="text" id="kbName" maxlength="80" placeholder="Office manuals" required>
+  <div id="kbDlgErr" class="notice hidden" style="margin-top:8px"></div>
+  <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn" value="ok">Create</button></div>
+</form></dialog>
+
+<dialog id="sumDlg" class="wide"><form method="dialog"><h3 style="margin-top:0">Summary of this chat</h3><pre id="sumText" style="white-space:pre-wrap;max-height:50vh;overflow:auto;margin:0 0 12px"></pre><div class="row"><button class="btn" value="ok">Close</button></div></form></dialog>
 <dialog id="hDlg" class="wide"><div class="detail" id="hDetail"></div></dialog>
 <div id="toast" class="toast hidden" role="status"></div>
 
@@ -375,17 +528,101 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 function fill(el, ...kids) { el.replaceChildren(...kids.flat().filter((c) => c != null && c !== false)); }
-function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add("hidden"), 3000); }
+async function copyText(text, what) { try { await navigator.clipboard.writeText(text); toast(what || "Copied"); } catch (e) { toast("Copy is blocked here: select the text instead.", true); } }
+// Turns the Markdown that models write into page elements. It only ever creates elements and text, never HTML
+// from the answer, so an answer cannot inject anything into the page.
+function markdown(src, cite) {
+  const inline = (t) => {
+    const out = [], re = /(`+)([\s\S]+?)\1|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|~~([\s\S]+?)~~|\*(?=\S)([^*\n]+?)\*|\[(\d{1,3})\](?!\()|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?])/g;
+    let at = 0, m;
+    while ((m = re.exec(t))) {
+      if (m.index > at) out.push(t.slice(at, m.index));
+      at = re.lastIndex;
+      if (m[2] != null) out.push(h("code", {}, m[2].trim() || m[2]));
+      else if (m[3] != null || m[4] != null) out.push(h("strong", {}, inline(m[3] != null ? m[3] : m[4])));
+      else if (m[5] != null) out.push(h("s", {}, inline(m[5])));
+      else if (m[6] != null) out.push(h("em", {}, inline(m[6])));
+      else if (m[7] != null) out.push((cite && cite(+m[7])) || m[0]);
+      else out.push(h("a", { href: m[9] || m[10], target: "_blank", rel: "noopener noreferrer nofollow" }, m[8] || m[10]));
+    }
+    if (at < t.length) out.push(t.slice(at));
+    return out;
+  };
+  const withBreaks = (lines) => lines.flatMap((l, i) => i ? [h("br"), ...inline(l)] : inline(l));
+  const lines = String(src == null ? "" : src).replace(/\r\n?/g, "\n").split("\n"), out = [], LI = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+  const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  const list = (indent) => { // reads one list, with the lists nested in it
+    const first = LI.exec(lines[i]), num = /\d/.test(first[2]), el = h(num ? "ol" : "ul", num ? { start: parseInt(first[2], 10) } : {});
+    while (i < lines.length) {
+      const m = LI.exec(lines[i]);
+      if (!m) { // text that belongs to the last item
+        if (el.lastChild && lines[i].trim() && /^\s{2,}/.test(lines[i]) && !/^\s*```/.test(lines[i])) { el.lastChild.append(" ", ...inline(lines[i].trim())); i++; continue; }
+        if (!lines[i].trim() && i + 1 < lines.length && LI.test(lines[i + 1])) { i++; continue; }
+        break;
+      }
+      const d = m[1].length;
+      if (d < indent) break;
+      if (d > indent + 1 && el.lastChild) { el.lastChild.append(list(d)); continue; }
+      if (/\d/.test(m[2]) !== num) break;
+      el.append(h("li", {}, inline(m[3]))); i++;
+    }
+    return el;
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const l = lines[i], fence = /^\s*(```+|~~~+)\s*([\w+#.-]*)/.exec(l), head = /^(#{1,6})\s+(.+?)\s*#*$/.exec(l);
+    if (!l.trim()) { i++; continue; }
+    if (fence) {
+      const body = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
+      i++; const code = body.join("\n");
+      out.push(h("div", { class: "codebox" }, h("pre", { title: fence[2] || null }, code), h("button", { class: "btn ghost small", type: "button", onclick: () => copyText(code, "Code copied") }, "Copy")));
+    } else if (head) { out.push(h(head[1].length < 3 ? "h3" : "h4", {}, inline(head[2]))); i++; }
+    else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push(h("hr")); i++; }
+    else if (/^\s*>/.test(l)) { const q = []; while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, "")); out.push(h("blockquote", {}, withBreaks(q))); }
+    else if (LI.test(l)) out.push(list(LI.exec(l)[1].length));
+    else if (l.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1])) {
+      const hd = cells(l); i += 2; const rows = [];
+      while (i < lines.length && lines[i].includes("|")) rows.push(cells(lines[i++]));
+      out.push(h("table", {}, h("thead", {}, h("tr", {}, hd.map((c) => h("th", {}, inline(c))))), h("tbody", {}, rows.map((r) => h("tr", {}, hd.map((_, k) => h("td", {}, inline(r[k] || ""))))))));
+    } else {
+      const para = [];
+      while (i < lines.length && lines[i].trim() && !(para.length && (LI.test(lines[i]) || /^\s*(```|~~~|>|#{1,6}\s)/.test(lines[i])))) para.push(lines[i++]);
+      out.push(h("p", {}, withBreaks(para)));
+    }
+  }
+  return out;
+}
+function toast(msg, bad) {
+  const t = $("toast"); t.textContent = msg; t.classList.toggle("bad", !!bad); t.classList.remove("hidden");
+  t.onclick = () => t.classList.add("hidden"); // click to dismiss
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add("hidden"), bad ? 12000 : 3500); // errors stay long enough to read
+}
+const fail = (e) => toast(explain(e), true);
 const BASE = window.location.pathname.replace(/\/+$/, "");
 const authHeaders = () => ({ Authorization: "Bearer " + KEY, ...(ROLE === "admin" && ACT_AS ? { "X-Tenant-ID": ACT_AS } : {}) });
 
 async function api(path, opts = {}) {
-  const res = await fetch(BASE + path, { ...opts, headers: { ...authHeaders(), ...(opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...(opts.headers || {}) } });
+  const ctl = new AbortController(), ms = opts.timeout || 60000; delete opts.timeout;
+  const timer = setTimeout(() => ctl.abort(), ms);
+  let res;
+  try {
+    res = await fetch(BASE + path, { ...opts, signal: ctl.signal, headers: { ...authHeaders(), ...(opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...(opts.headers || {}) } });
+  } catch (e) {
+    clearTimeout(timer);
+    const err = new Error(e.name === "AbortError" ? "No answer from the server after " + Math.round(ms / 1000) + " s. It may be busy or unreachable." : "Cannot reach the server. Check your connection and that airouter is running.");
+    err.network = true; throw err;
+  }
+  clearTimeout(timer);
   let data = null; const text = await res.text();
   try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
   if (!res.ok) {
-    const e = data && data.error; const msg = typeof e === "string" ? e : (e && e.message) || res.statusText;
-    const err = new Error(msg); err.status = res.status; err.data = data; err.retry = res.headers.get("Retry-After"); throw err;
+    const e = data && data.error; let msg = typeof e === "string" ? e : (e && e.message) || "";
+    if (!msg && data && data.raw) msg = data.raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200); // an HTML error page from a proxy
+    if (!msg) msg = res.statusText || "request failed";
+    const err = new Error(msg); err.status = res.status; err.data = data; err.retry = res.headers.get("Retry-After");
+    if (res.status === 401 && KEY && path !== "/v1/whoami") err.message = "Your key was rejected (401). Sign out and connect again. " + msg;
+    throw err;
   }
   return data;
 }
@@ -444,7 +681,7 @@ $("keyIn").addEventListener("keydown", (e) => { if (e.key === "Enter") $("connec
 $("logout").onclick = () => { store.clear(); KEY = ""; location.reload(); };
 
 /* ---------- tabs ---------- */
-const TABS = ["chat", "history", "models", "usage", "connect", "admin"];
+const TABS = ["chat", "history", "knowledge", "models", "usage", "connect", "admin"];
 function show(tab) {
   document.querySelectorAll("nav [data-tab]").forEach((b) => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   TABS.forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== tab));
@@ -453,9 +690,169 @@ function show(tab) {
   if (tab === "admin") loadAdmin();
   if (tab === "models") loadMine();
   if (tab === "history") { loadHistory(true); }
+  if (tab === "knowledge") loadKBs();
   if (tab === "chat") loadConvs();
 }
 document.querySelectorAll("nav [data-tab]").forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
+
+/* ---------- knowledge ---------- */
+let KBS = [], KB = "";
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+const kbPath = (rest = "") => "/v1/knowledge/" + encodeURIComponent(KB) + rest;
+async function loadKBs(pick) {
+  try {
+    const d = await api("/v1/knowledge"); KBS = d.knowledge || [];
+    if (pick) KB = pick; else if (!KBS.some((k) => k.id === KB)) KB = KBS.length ? KBS[0].id : "";
+    renderKBList(); await renderKB();
+  } catch (e) { fail(e); }
+}
+function renderKBList() {
+  fill($("kbList"), KBS.length ? KBS.map((k) => h("button", { class: "conv" + (k.id === KB ? " on" : ""), title: k.name, onclick: () => { KB = k.id; renderKBList(); renderKB(); } }, h("span", {}, k.name), h("small", {}, k.documents))) : h("div", { class: "empty", style: "padding:14px 6px;font-size:13px" }, "None yet"));
+}
+async function renderKB() {
+  const none = !KB; ["kbDrop", "kbAddOpts", "kbAsk"].forEach((id) => $(id).classList.toggle("hidden", none)); $("kbWords").classList.add("hidden"); $("kbDocs").closest(".card").classList.toggle("hidden", none);
+  $("kbOut").replaceChildren(); $("kbUp").replaceChildren();
+  const k = KBS.find((x) => x.id === KB);
+  if (!k) { fill($("kbHead"), h("div", { class: "empty" }, "Create a knowledge base to get started. Then add documents and ask questions about them.")); return; }
+  fill($("kbHead"), h("div", { class: "row", style: "justify-content:space-between" },
+    h("div", {}, h("h3", { style: "font-size:17px;margin:0 0 4px" }, k.name), h("div", { class: "chips" }, h("span", { class: "chip" }, plural(k.documents, "document")), h("span", { class: "chip" }, plural(k.chunks, "passage")),
+      k.embed_model ? h("span", { class: "chip", title: "Provider " + (k.embed_provider || "") + ", " + k.dimensions + " numbers per passage" }, "embedding: " + k.embed_model) : h("span", { class: "chip" + (k.keyword_only ? " warn" : "") }, k.keyword_only ? "exact words only" : "embedding model: set by the first document"))),
+    h("div", { class: "row" }, h("button", { class: "btn ghost small", onclick: reindexKB, title: "Read every passage again with an embedding model" }, k.keyword_only ? "Turn on search by meaning" : "Change embedding model"), h("button", { class: "btn ghost small danger", onclick: deleteKB }, "Delete"))));
+  $("kbWords").textContent = "This knowledge base finds passages by their exact words, because no embedding model was set up when files were added. To also search by meaning, add an embedding model (Gemini, Mistral or Ollama have free ones) under My models, then press “Turn on search by meaning”.";
+  $("kbWords").classList.toggle("hidden", !k.keyword_only);
+  [...$("kbMode").options].forEach((o) => { o.disabled = !!k.keyword_only && o.value !== "keyword"; }); $("kbMode").value = k.keyword_only ? "keyword" : "hybrid";
+  await loadDocs();
+}
+function parseLabels(text) {
+  const out = {};
+  for (const part of text.split(/[,\n]/)) { const t = part.trim(); if (!t) continue; const i = t.indexOf("="); if (i < 1) throw new Error("Write labels as name=value, separated by commas. Problem with: " + t); out[t.slice(0, i).trim()] = t.slice(i + 1).trim(); }
+  return out;
+}
+let KCONV = "", KCONV_KB = "";
+const convId = () => { if (KCONV_KB !== KB || !KCONV) { KCONV_KB = KB; KCONV = "kb-" + KB + "-" + Math.random().toString(36).slice(2, 8); } return KCONV; };
+async function loadDocs() {
+  try {
+    const d = await api(kbPath("/documents")), docs = d.documents || [];
+    fill($("kbDocs"), docs.map((x) => h("tr", {}, h("td", {}, x.source ? h("a", { href: x.source, target: "_blank", rel: "noopener noreferrer", title: x.source }, x.name) : x.name),
+      h("td", {}, h("div", { class: "chips" }, ...Object.entries(x.meta || {}).map(([k, v]) => h("span", { class: "chip lbl", title: k + " = " + v }, k + "=" + v)))), h("td", {}, h("span", { class: "chip" }, x.kind)), h("td", {}, x.chunks), h("td", { class: "muted", style: "white-space:nowrap" }, ago(x.created_at)),
+      h("td", { style: "text-align:right" }, h("button", { class: "btn ghost small danger", onclick: () => delDoc(x) }, "Remove")))));
+    $("kbDocsEmpty").classList.toggle("hidden", docs.length > 0);
+  } catch (e) { fail(e); }
+}
+async function delDoc(x) {
+  if (!confirm("Remove " + x.name + " from this knowledge base?")) return;
+  try { await api(kbPath("/documents/" + encodeURIComponent(x.id)), { method: "DELETE" }); toast("Removed"); await loadKBs(KB); } catch (e) { fail(e); }
+}
+async function deleteKB() {
+  const k = KBS.find((x) => x.id === KB); if (!k || !confirm("Delete \"" + k.name + "\" with all its documents? This cannot be undone.")) return;
+  try { await api(kbPath(), { method: "DELETE" }); KB = ""; toast("Deleted"); await loadKBs(); } catch (e) { fail(e); }
+}
+async function reindexKB() {
+  const p = prompt("This sends every passage to an embedding provider again and switches this knowledge base to its model.\n\nProvider name (leave empty to use any embedding provider):", ""); if (p === null) return;
+  toast("Re-reading passages…");
+  try { const k = await post(kbPath("/reindex"), { embed_provider: p.trim() }); toast("Now using " + k.embed_model); await loadKBs(KB); } catch (e) { fail(e); }
+}
+function showResults(log, r) {
+  fill(log, r.results.map((x) => x.error ? h("li", { class: "bad" }, x.file + ": " + x.error) : x.skipped ? h("li", { class: "muted" }, x.file + ": already added") : h("li", { class: "good" }, x.file + ": " + (x.replaced ? "updated" : "added") + ", " + plural(x.chunks, "passage") + (x.note ? " (" + x.note + ")" : ""))));
+}
+async function addDocs(busyText, send) {
+  const log = $("kbUp"); let labels;
+  try { labels = parseLabels($("kbLabels").value); } catch (e) { fill(log, h("li", { class: "bad" }, e.message)); return; }
+  fill(log, h("li", { class: "muted" }, busyText));
+  try { showResults(log, await send(labels, $("kbOcr").value)); }
+  catch (e) { fill(log, h("li", { class: "bad" }, explain(e))); }
+  const lines = [...log.children]; // keep the messages visible while the counts refresh
+  await loadKBs(KB);
+  $("kbUp").replaceChildren(...lines);
+}
+async function uploadFiles(files) {
+  if (!files.length || !KB) return;
+  await addDocs("Reading and indexing " + plural(files.length, "file") + "…", (labels, ocr) => {
+    const fd = new FormData(); for (const f of files) fd.append("files", f, f.name);
+    if (Object.keys(labels).length) fd.append("meta", JSON.stringify(labels));
+    if (ocr) fd.append("ocr", ocr);
+    return api(kbPath("/documents"), { method: "POST", body: fd });
+  });
+}
+async function addUrl() {
+  const url = $("kbUrl").value.trim(); if (!url || !KB) return;
+  await addDocs("Fetching and indexing the page…", (meta, ocr) => post(kbPath("/documents"), { url, meta, ocr }));
+  if (!$("kbUp").querySelector(".bad")) $("kbUrl").value = "";
+}
+function srcLabel(c) { return "[" + c.n + "] " + (c.file || c.n) + (c.page ? " · page " + c.page : "") + (c.section ? " · " + c.section : ""); }
+function openSrc(n) { const d = $("src" + n); if (d) { d.open = true; d.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }
+function sourceList(items, labelOf, markUsed) {
+  return items.map((c) => h("details", { id: "src" + c.n, class: "srcitem" + (markUsed && !c.cited ? " unused" : "") }, h("summary", {}, labelOf(c), markUsed && c.cited ? h("span", { class: "chip ok" }, "used") : null), h("p", { class: "srctext" }, c.text)));
+}
+function answerNodes(text, cites) {
+  return markdown(text, (n) => cites.some((c) => c.n === n) ? h("button", { class: "cite", type: "button", onclick: () => openSrc(n), title: "Show the source" }, "[" + n + "]") : null);
+}
+// Reads the server-sent events of a streamed answer.
+async function streamAsk(body, on) {
+  const res = await fetch(BASE + "/v1/rag/query", { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ ...body, stream: true }) });
+  if (!res.ok) { let d = null; try { d = await res.json(); } catch (e) {} const e = d && d.error; const err = new Error(typeof e === "string" ? e : (e && e.message) || res.statusText); err.status = res.status; err.data = d; throw err; }
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const ev = /^event: (.*)$/m.exec(block), data = /^data: (.*)$/m.exec(block); if (!ev || !data) continue;
+      on(ev[1], JSON.parse(data[1]));
+    }
+  }
+}
+async function askKB(findOnly) {
+  const q = $("kbQ").value.trim(); if (!q || !KB) return;
+  const out = $("kbOut"), go = $("kbGo"), fd = $("kbFind"); go.disabled = fd.disabled = true;
+  let filter; try { filter = parseLabels($("kbFilter").value); } catch (e) { fill(out, h("p", { class: "notice" }, e.message)); go.disabled = fd.disabled = false; return; }
+  fill(out, h("p", { class: "muted" }, findOnly ? "Searching…" : "Searching your documents…"));
+  try {
+    const mode = $("kbMode").value, rerank = $("kbRerank").checked;
+    if (findOnly) {
+      const r = await post(kbPath("/search"), { query: q, mode, filter, rerank });
+      const items = (r.hits || []).map((x, i) => ({ ...x, n: i + 1 }));
+      fill(out, r.degraded ? h("p", { class: "notice" }, r.degraded) : null, r.rerank_note ? h("p", { class: "notice" }, r.rerank_note) : null,
+        items.length ? h("p", { class: "muted" }, plural(items.length, "passage") + ", best first" + (r.reranked ? " (double-checked by a model)" : "") + ". Searched " + r.chunks_searched + " in total (" + r.mode + ").") : h("p", { class: "muted" }, "Nothing matched."), ...sourceList(items, srcLabel, false));
+      return;
+    }
+    const ans = h("div", { class: "answer md live" }), notes = h("div", {}), srcs = h("div", {}); let text = "", cites = [];
+    await streamAsk({ kb: KB, question: q, mode, filter, rerank, verify: $("kbVerify").checked, conversation_id: convId() }, (ev, d) => {
+      if (ev === "sources") {
+        cites = d.citations || [];
+        fill(notes, d.degraded ? h("p", { class: "notice" }, d.degraded) : null, d.rerank_note ? h("p", { class: "notice" }, d.rerank_note) : null, d.rewritten_query ? h("p", { class: "faint", style: "font-size:12.5px;margin:0 0 8px" }, "Understood as: " + d.rewritten_query) : null);
+        fill(srcs, cites.length ? h("h3", { style: "margin-top:16px" }, "Sources") : null, ...sourceList(cites, srcLabel, true));
+        fill(out, notes, ans, srcs);
+      } else if (ev === "token") { text += d.text; fill(ans, ...answerNodes(text, cites)); }
+      else if (ev === "done") {
+        ans.classList.remove("live"); fill(ans, ...answerNodes(d.answer, d.citations));
+        fill(srcs, d.citations.length ? h("h3", { style: "margin-top:16px" }, "Sources") : null, ...sourceList(d.citations, srcLabel, true));
+        if (d.verified) out.append(h("p", { class: d.verified.passed ? "muted" : "notice", style: "margin:10px 0 0" }, d.verified.passed ? "Checked: every number and citation is in the sources." : "This answer did not pass the check (" + d.verified.reason + ((d.verified.unsupported_numbers || []).length ? ": " + d.verified.unsupported_numbers.join(", ") : "") + "), so it was replaced."));
+        if (d.grounded) out.append(h("p", { class: "faint", style: "font-size:12.5px;margin:8px 0 0" }, "Answered by " + d.model + (d.provider ? " (" + d.provider + ")" : "") + " from " + plural(d.citations.length, "passage")));
+      } else if (ev === "error") { ans.classList.remove("live"); out.append(h("p", { class: "notice" }, d.error)); }
+    });
+  } catch (e) { fill(out, h("p", { class: "notice" }, explain(e))); } finally { go.disabled = fd.disabled = false; }
+}
+$("kbUrlGo").onclick = addUrl;
+$("kbUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addUrl(); } });
+$("kbNewTopic").onclick = () => { KCONV = ""; $("kbOut").replaceChildren(); $("kbQ").value = ""; $("kbQ").focus(); toast("Next question starts a new topic"); };
+$("kbNew").onclick = () => { $("kbName").value = ""; $("kbDlgErr").classList.add("hidden"); $("kbDlg").showModal(); $("kbName").focus(); };
+$("kbForm").addEventListener("submit", async (e) => {
+  if (e.submitter && e.submitter.value !== "ok") return;
+  e.preventDefault();
+  try { const k = await post("/v1/knowledge", { name: $("kbName").value.trim() }); $("kbDlg").close(); await loadKBs(k.id); }
+  catch (x) { $("kbDlgErr").textContent = explain(x); $("kbDlgErr").classList.remove("hidden"); }
+});
+const drop = $("kbDrop");
+drop.onclick = () => $("kbFile").click();
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("kbFile").click(); } });
+$("kbFile").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => uploadFiles([...e.dataTransfer.files]));
+$("kbGo").onclick = () => askKB(false);
+$("kbFind").onclick = () => askKB(true);
+$("kbQ").addEventListener("keydown", (e) => { if (e.key === "Enter") askKB(false); });
 
 /* ---------- chat ---------- */
 let CONV = "", PENDING = [], BUSY = false;
@@ -530,14 +927,18 @@ function attChips(list) {
   if (!list || !list.length) return null;
   return h("div", { class: "atts" }, ...list.map((a) => { const c = chip(a.kind, a.filename || a.kind); if (a.handling === "skipped") { c.title = a.note || "Not used"; c.style.opacity = ".6"; c.append(" (not sent)"); } else if (a.handling === "text") c.append(" (as text)"); return c; }));
 }
+function showAnswer(d, text, meta) {
+  d.className = "msg assistant";
+  d.replaceChildren(h("div", { class: "md" }, markdown(text)), h("div", { class: "meta" }, meta || null, h("button", { class: "linkbtn", type: "button", onclick: () => copyText(text, "Answer copied") }, "Copy")));
+}
 function addMsg(role, text, cls, atts, meta) {
-  const d = h("div", { class: "msg " + role + (cls ? " " + cls : "") }, attChips(atts), text, meta ? h("div", { class: "meta" }, meta) : null);
+  const d = h("div", { class: "msg " + role + (cls ? " " + cls : "") }, attChips(atts), role === "assistant" && !cls ? "" : text, meta ? h("div", { class: "meta" }, meta) : null);
+  if (role === "assistant" && !cls) showAnswer(d, text, meta);
   $("log").append(d); $("log").scrollTop = $("log").scrollHeight;
-  if (role === "assistant") d.addEventListener("click", async () => { if (String(getSelection()) || d.classList.contains("error") || d.classList.contains("typing")) return; try { await navigator.clipboard.writeText(d.firstChild && d.querySelector(".atts") ? text : d.childNodes[0].textContent); toast("Answer copied"); } catch (e) {} });
   return d;
 }
 function emptyLog() { $("log").replaceChildren(h("div", { class: "empty" }, "Ask anything. Attach an image, PDF, audio or a text file and airouter picks a model that can read it.")); }
-function newConversation() { CONV = newId(); PENDING = []; refreshPending(); emptyLog(); $("route").replaceChildren(h("h3", {}, "Last route"), h("p", { class: "muted", style: "margin:6px 0 0" }, "Nothing sent yet.")); markConv(); }
+function newConversation() { CONV = newId(); PENDING = []; refreshPending(); emptyLog(); $("ctxInfo").textContent = ""; $("route").replaceChildren(h("h3", {}, "Last route"), h("p", { class: "muted", style: "margin:6px 0 0" }, "Nothing sent yet.")); markConv(); }
 $("newChat").onclick = () => { newConversation(); $("prompt").focus(); };
 
 function setRoute(data, ms) {
@@ -570,24 +971,51 @@ async function send() {
   const t0 = performance.now(), wait = addMsg("assistant", "Thinking…", "typing");
   try {
     const body = { model: $("model").value, messages: msgs, conversation_id: CONV, attach_mode: $("attMode").value };
-    if ($("replay").checked) body.history_turns = 6;
+    if ($("memMode").value !== "off") {
+      body.history_turns = Math.min(50, Math.max(1, parseInt($("memTurns").value, 10) || 6));
+      body.context_mode = $("memMode").value; body.context_chars = Math.min(400000, Math.max(2000, parseInt($("memChars").value, 10) || 60000));
+    }
     if (!$("saveChat").checked) body.no_history = true;
     if ($("jsonMode").checked) body.response_format = { type: "json_object" };
-    const data = await api("/v1/chat/completions", { method: "POST", body: JSON.stringify(body) });
-    const out = data.choices[0].message.content; wait.classList.remove("typing"); wait.replaceChildren(out);
-    wait.append(h("div", { class: "meta" }, data.model + " · " + Math.round(performance.now() - t0) + " ms"));
-    wait.dataset.raw = out; setRoute(data, Math.round(performance.now() - t0)); loadConvs();
+    const data = await api("/v1/chat/completions", { method: "POST", body: JSON.stringify(body), timeout: 180000 });
+    showAnswer(wait, data.choices[0].message.content, data.model + " · " + Math.round(performance.now() - t0) + " ms");
+    setRoute(data, Math.round(performance.now() - t0)); showContext(data.airouter && data.airouter.context); loadConvs();
   } catch (e) { wait.className = "msg error"; wait.textContent = explain(e); }
   BUSY = false; $("send").disabled = false; $("log").scrollTop = $("log").scrollHeight; $("prompt").focus();
 }
 $("send").onclick = send;
+$("setBtn").onclick = () => { const open = $("chatSettings").classList.toggle("hidden") === false; $("setBtn").setAttribute("aria-expanded", open); };
 $("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 
+const kchars = (n) => n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n);
+function showContext(c) {
+  const el = $("ctxInfo");
+  if (!c || !(c.turns_sent || c.turns_summarized || c.warning)) { el.textContent = ""; return; }
+  el.textContent = "Context: " + plural(c.turns_sent, "turn") + (c.turns_summarized ? " + summary of " + c.turns_summarized : "") + " · " + kchars(c.chars_used) + " of " + kchars(c.limit) + " chars" + (c.new_summary ? " · summary updated" : "");
+  if (c.warning) toast(c.warning, true);
+}
+$("sumNow").onclick = async () => {
+  const b = $("sumNow"); b.disabled = true;
+  try { const d = await post("/v1/conversations/" + encodeURIComponent(CONV) + "/summarize", { keep: 0 }); $("sumText").textContent = d.summary + "\n\n(" + plural(d.turns, "turn") + " summarized)"; $("sumDlg").showModal(); }
+  catch (e) { toast(e.status === 404 ? "Nothing to summarize yet. Send a message first." : explain(e), true); }
+  b.disabled = false;
+};
+$("forkChat").onclick = async () => {
+  const b = $("forkChat"); b.disabled = true;
+  try {
+    const d = await post("/v1/conversations/" + encodeURIComponent(CONV) + "/fork", {});
+    newConversation(); CONV = d.conversation_id; $("log").replaceChildren();
+    addMsg("assistant", "New chat. It continues from this summary of your earlier chat:\n\n" + d.summary.summary, "note");
+    if ($("memMode").value === "off") $("memMode").value = "summary";
+    $("ctxInfo").textContent = "Starts from a summary of " + plural(d.summary.turns, "turn"); markConv(); $("prompt").focus();
+  } catch (e) { toast(e.status === 404 ? "Nothing to carry forward yet. Send a message first." : explain(e), true); }
+  b.disabled = false;
+};
 let CONVS = [];
 function markConv() { document.querySelectorAll(".conv").forEach((b) => b.classList.toggle("on", b.dataset.id === CONV)); }
 async function loadConvs() {
   try {
-    const d = await api("/v1/conversations?limit=60" + (ROLE === "admin" && !ACT_AS ? "" : ""));
+    const d = await api("/v1/conversations?limit=60");
     CONVS = d.conversations || [];
     $("convList").replaceChildren(...(CONVS.length ? CONVS.map((c) => h("button", { class: "conv", "data-id": c.conversation_id, title: (c.title || c.conversation_id) + " · " + ago(c.last_at) + (c.last_model ? " · " + c.last_model : ""), onclick: () => openConv(c.conversation_id) }, h("span", {}, c.title || (ago(c.last_at) + (c.last_model ? " · " + c.last_model : ""))), h("small", {}, c.entries))) : [h("p", { class: "faint", style: "padding:6px 8px;margin:0" }, "Saved chats appear here.")]));
     markConv();
@@ -597,15 +1025,15 @@ async function openConv(id) {
   try {
     let d; try { d = await api("/v1/conversations/" + encodeURIComponent(id)); } catch (x) { d = await api("/v1/history?full=1&limit=200&conversation_id=" + encodeURIComponent(id)); d.entries = (d.entries || []).slice().reverse(); } /* the second form is for servers without the single-conversation route */
     CONV = id; PENDING = []; refreshPending();
-    $("log").replaceChildren();
+    $("log").replaceChildren(); $("ctxInfo").textContent = d.summary ? "Has a saved summary of " + plural(d.summary.turns, "turn") : "";
     const turns = d.entries || [];
     for (const t of turns) {
-      if (t.system && t === turns[0]) $("sys").value = t.system;
+      if (t === turns[0]) $("sys").value = t.system || "";
       addMsg("user", t.prompt, "", t.attachments);
-      addMsg(t.status === "ok" ? "assistant" : "assistant", t.status === "ok" ? t.response : (t.error || "Failed"), t.status === "ok" ? "" : "error", null, t.status === "ok" ? t.model + " · " + t.latency_ms + " ms" : null);
+      addMsg("assistant", t.status === "ok" ? t.response : (t.error || "Failed"), t.status === "ok" ? "" : "error", null, t.status === "ok" ? t.model + " · " + t.latency_ms + " ms" : null);
     }
     markConv();
-  } catch (e) { toast(explain(e)); }
+  } catch (e) { fail(e); }
 }
 
 /* ---------- history ---------- */
@@ -630,17 +1058,17 @@ async function loadHistory(reset) {
       h("td", {}, h("span", { class: "chip " + (e.status === "ok" ? "ok" : "bad") }, e.status === "ok" ? "Answered" : "Failed")))));
     H_NEXT = d.next_cursor || ""; HIST_SAVING = d.saving; $("hOff").classList.toggle("hidden", d.saving !== false); $("hMore").classList.toggle("hidden", !H_NEXT);
     $("hEmpty").classList.toggle("hidden", $("hBody").children.length > 0);
-  } catch (e) { toast(explain(e)); }
+  } catch (e) { fail(e); }
 }
 let hT; $("hQ").addEventListener("input", () => { clearTimeout(hT); hT = setTimeout(() => loadHistory(true), 250); });
 ["hStatus", "hModel"].forEach((id) => $(id).addEventListener("change", () => loadHistory(true)));
 $("hMore").onclick = () => loadHistory(false);
-$("saveMine").onchange = async (e) => { try { await api("/v1/me", { method: "PATCH", body: JSON.stringify({ history: e.target.checked }) }); toast(e.target.checked ? "New requests will be saved" : "New requests will not be saved"); } catch (x) { e.target.checked = !e.target.checked; toast(explain(x)); } };
+$("saveMine").onchange = async (e) => { try { await api("/v1/me", { method: "PATCH", body: JSON.stringify({ history: e.target.checked }) }); toast(e.target.checked ? "New requests will be saved" : "New requests will not be saved"); } catch (x) { e.target.checked = !e.target.checked; fail(x); } };
 $("hPurge").onclick = async () => {
   const d = prompt("Delete saved requests of every tenant that are older than how many days?", "90"); if (d === null) return;
   const n = Number(d); if (!(n >= 0)) { toast("Enter a number of days."); return; }
   if (!confirm("Delete every saved request older than " + n + " days, for all tenants? This cannot be undone.")) return;
-  try { const r = await post("/v1/history/purge", { older_than_days: n }); toast(r.deleted + " deleted"); loadHistory(true); } catch (x) { toast(explain(x)); }
+  try { const r = await post("/v1/history/purge", { older_than_days: n }); toast(r.deleted + " deleted"); loadHistory(true); } catch (x) { fail(x); }
 };
 
 async function showEntry(row) {
@@ -659,7 +1087,7 @@ async function showEntry(row) {
     h("div", { class: "row", style: "margin-top:16px" },
       h("button", { class: "btn ghost small", onclick: async () => { try { await navigator.clipboard.writeText(e.response || ""); toast("Answer copied"); } catch (x) {} } }, "Copy answer"),
       e.conversation_id ? h("button", { class: "btn ghost small", onclick: () => { $("hDlg").close(); show("chat"); openConv(e.conversation_id); } }, "Open conversation") : null,
-      h("button", { class: "btn ghost small danger", onclick: async () => { if (!confirm("Delete this saved request?")) return; try { await api("/v1/history/" + encodeURIComponent(e.id), { method: "DELETE" }); $("hDlg").close(); loadHistory(true); } catch (x) { toast(explain(x)); } } }, "Delete")));
+      h("button", { class: "btn ghost small danger", onclick: async () => { if (!confirm("Delete this saved request?")) return; try { await api("/v1/history/" + encodeURIComponent(e.id), { method: "DELETE" }); $("hDlg").close(); loadHistory(true); } catch (x) { fail(x); } } }, "Delete")));
   $("hDlg").showModal();
 }
 
@@ -687,22 +1115,26 @@ async function loadUsage() {
 }
 
 /* ---------- connect ---------- */
-let snipKind = "curl";
-function snippet(kind) {
-  const base = location.origin + "/v1", k = KEY && ROLE === "tenant" ? KEY : "YOUR_AIROUTER_KEY";
+let snipKind = "curl", SHOW_KEY = false;
+function snippet(kind, show) {
+  const site = location.origin + BASE, base = site + "/v1", own = KEY && ROLE === "tenant" ? KEY : "";
+  const k = !own ? "YOUR_AIROUTER_KEY" : show ? own : own.slice(0, 8) + "••••••••";
   return {
     curl: `curl ${base}/chat/completions \\\n  -H "Authorization: Bearer ${k}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"auto","messages":[{"role":"user","content":"Hello"}]}'`,
-    image: `curl ${base}/chat/completions \\\n  -H "Authorization: Bearer ${k}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"auto","messages":[{"role":"user","content":[\n    {"type":"text","text":"What is in this picture?"},\n    {"type":"image_url","image_url":{"url":"https://example.com/photo.jpg"}}\n  ]}]}'\n\n# base64 works too: "url": "data:image/png;base64,...."\n# PDF:   {"type":"file","file":{"filename":"a.pdf","file_data":"data:application/pdf;base64,..."}}\n# Audio: {"type":"input_audio","input_audio":{"data":"<base64>","format":"mp3"}}`,
-    upload: `# Native API: send files as a normal form upload\ncurl ${location.origin}/v1/generate \\\n  -H "Authorization: Bearer ${k}" \\\n  -F prompt="Summarise these" \\\n  -F files=@report.pdf -F files=@notes.md \\\n  -F conversation_id=my-chat\n\n# Only models marked as reading a kind receive that kind; PDFs are read as text for the others.\n# Add -F attach_mode=native to fail instead, or -F history_turns=5 to bring back earlier turns.`,
+    image: `# Files travel inside the request (airouter never downloads addresses)\nIMG=$(base64 < photo.png | tr -d '\\n')\ncurl ${base}/chat/completions \\\n  -H "Authorization: Bearer ${k}" \\\n  -H "Content-Type: application/json" \\\n  -d @- <<JSON\n{"model":"auto","messages":[{"role":"user","content":[\n  {"type":"text","text":"What is in this picture?"},\n  {"type":"image_url","image_url":{"url":"data:image/png;base64,$IMG"}}\n]}]}\nJSON\n\n# PDF:   {"type":"file","file":{"filename":"a.pdf","file_data":"data:application/pdf;base64,..."}}\n# Audio: {"type":"input_audio","input_audio":{"data":"<base64>","format":"mp3"}}`,
+    knowledge: `# 1. Make a knowledge base and add files (or a web page)\ncurl ${base}/knowledge -H "Authorization: Bearer ${k}" -d '{"name":"Office docs"}'\ncurl ${base}/knowledge/office-docs/documents -H "Authorization: Bearer ${k}" -F files=@manual.pdf -F files=@faq.md\ncurl ${base}/knowledge/office-docs/documents -H "Authorization: Bearer ${k}" -d '{"url":"https://example.com/help"}'\n\n# 2. Ask. The answer cites its sources as [1], [2]\ncurl ${base}/rag/query -H "Authorization: Bearer ${k}" \\\n  -d '{"kb":"office-docs","question":"How do I clear a paper jam?","verify":true}'\n\n# Words as they are written: add "stream": true   Follow-ups: add "conversation_id": "my-chat"`,
+    upload: `# Native API: send files as a normal form upload\ncurl ${base}/generate \\\n  -H "Authorization: Bearer ${k}" \\\n  -F prompt="Summarise these" \\\n  -F files=@report.pdf -F files=@notes.md \\\n  -F conversation_id=my-chat\n\n# Only models marked as reading a kind receive that kind; PDFs are read as text for the others.\n# Add -F attach_mode=native to fail instead, or -F history_turns=5 to bring back earlier turns.`,
     python: `from openai import OpenAI\n\nclient = OpenAI(base_url="${base}", api_key="${k}")\nr = client.chat.completions.create(\n    model="auto",\n    messages=[{"role": "user", "content": "Hello"}],\n    extra_body={"conversation_id": "my-chat"},  # optional: saved + continued on the server\n)\nprint(r.choices[0].message.content)`,
     js: `import OpenAI from "openai";\n\nconst client = new OpenAI({ baseURL: "${base}", apiKey: "${k}" });\nconst r = await client.chat.completions.create({\n  model: "auto",\n  messages: [{ role: "user", content: "Hello" }],\n  conversation_id: "my-chat", // optional\n});\nconsole.log(r.choices[0].message.content);`,
-    history: `# Newest first, with search\ncurl "${location.origin}/v1/history?q=invoice&limit=20" -H "Authorization: Bearer ${k}"\n\n# Conversations\ncurl ${location.origin}/v1/conversations -H "Authorization: Bearer ${k}"\ncurl "${location.origin}/v1/history?conversation_id=my-chat&full=1" -H "Authorization: Bearer ${k}"\n\n# Delete one request or a whole conversation\ncurl -X DELETE ${location.origin}/v1/history/REQUEST_ID -H "Authorization: Bearer ${k}"\ncurl -X DELETE "${location.origin}/v1/history?conversation_id=my-chat" -H "Authorization: Bearer ${k}"\n\n# Skip saving one request: header  X-AIRouter-No-History: 1`,
+    history: `# Newest first, with search\ncurl "${base}/history?q=invoice&limit=20" -H "Authorization: Bearer ${k}"\n\n# Conversations\ncurl ${base}/conversations -H "Authorization: Bearer ${k}"\ncurl "${base}/history?conversation_id=my-chat&full=1" -H "Authorization: Bearer ${k}"\n\n# Delete one request or a whole conversation\ncurl -X DELETE ${base}/history/REQUEST_ID -H "Authorization: Bearer ${k}"\ncurl -X DELETE "${base}/history?conversation_id=my-chat" -H "Authorization: Bearer ${k}"\n\n# Skip saving one request: header  X-AIRouter-No-History: 1`,
     env: `OPENAI_BASE_URL=${base}\nOPENAI_API_KEY=${k}`,
   }[kind];
 }
-function renderConnect() { $("baseUrl").textContent = location.origin + "/v1"; $("snip").textContent = snippet(snipKind); }
+function renderConnect() { $("baseUrl").textContent = location.origin + BASE + "/v1"; $("snip").textContent = snippet(snipKind, SHOW_KEY); $("showKeyBtn").textContent = SHOW_KEY ? "Hide key" : "Show key"; $("showKeyBtn").classList.toggle("hidden", !KEY || ROLE !== "tenant"); }
 document.querySelectorAll("#snipTabs button").forEach((b) => b.addEventListener("click", () => { snipKind = b.dataset.s; document.querySelectorAll("#snipTabs button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); renderConnect(); }));
-$("copySnip").onclick = async () => { try { await navigator.clipboard.writeText($("snip").textContent); toast("Copied"); } catch (e) { toast("Select the text and copy it manually"); } };
+$("copySnip").onclick = () => copyText(snippet(snipKind, true), "Copied with your key");
+$("copyUrl").onclick = () => copyText($("baseUrl").textContent);
+$("showKeyBtn").onclick = () => { SHOW_KEY = !SHOW_KEY; renderConnect(); };
 
 /* ---------- inputs dialog (shared by admin and tenant) ---------- */
 let inTarget = null;
@@ -725,13 +1157,13 @@ $("inDetect").onclick = async () => {
 $("inForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value !== "ok" && e.submitter.value !== "auto") return;
   const caps = [["inImage", "vision"], ["inPdf", "pdf"], ["inAudio", "audio"]].filter(([id]) => $(id).checked).map(([, k]) => k);
-  try { await post(inPath("caps"), e.submitter && e.submitter.value === "auto" ? { auto: true } : { caps }); toast("Saved"); inTarget.admin ? loadAdmin() : loadMine(); loadModels(); } catch (err) { toast(explain(err)); }
+  try { await post(inPath("caps"), e.submitter && e.submitter.value === "auto" ? { auto: true } : { caps }); toast("Saved"); inTarget.admin ? loadAdmin() : loadMine(); loadModels(); } catch (err) { fail(err); }
 });
 
 /* ---------- admin ---------- */
 async function loadAdmin() {
   try {
-    const ps = await api("/v1/providers");
+    const ps = (await api("/v1/providers")) || [];
     const ok = ps.filter((p) => p.state === "ok").length, vis = ps.filter((p) => (p.caps || []).length).length;
     $("admKpis").replaceChildren(
       h("div", { class: "card kpi" }, h("b", {}, ps.length), h("span", {}, "models configured")),
@@ -747,17 +1179,30 @@ async function loadAdmin() {
           p.category === "text" || !p.category ? h("button", { class: "btn ghost small", onclick: () => editInputs(p, true) }, "Reads…") : null,
           h("button", { class: "btn ghost small", onclick: () => act(p.id, "reset") }, "Retry now"),
           h("button", { class: "btn ghost small", onclick: () => act(p.id, p.state === "disabled" ? "enable" : "disable") }, p.state === "disabled" ? "Enable" : "Disable"),
-          h("button", { class: "btn ghost small", onclick: () => setKey(p) }, "Set key")))))));
-    const ts = await api("/v1/tenants");
+          h("button", { class: "btn ghost small", onclick: () => setKey(p) }, "Set key"),
+          h("button", { class: "btn ghost small", onclick: () => editLimitsAdmin(p) }, "Limits"),
+          h("button", { class: "btn ghost small danger", onclick: () => removeShared(p) }, "Remove")))))));
+    $("provTable").parentElement.classList.toggle("hidden", false);
+    if (!ps.length) $("provTable").replaceChildren(h("tbody", {}, h("tr", {}, h("td", { class: "empty" }, "No shared models yet. Add some below."))));
+    const ts = (await api("/v1/tenants")) || [];
     $("tenantTable").replaceChildren(h("thead", {}, h("tr", {}, ...["Tenant", "Daily cap", "Created", ""].map((x) => h("th", {}, x)))),
       h("tbody", {}, ...ts.map((t) => h("tr", {}, h("td", {}, t.id), h("td", {}, t.daily_request_limit || "None"), h("td", { class: "muted" }, (t.created_at || "").slice(0, 10)),
         h("td", {}, h("button", { class: "btn ghost small", onclick: () => rotate(t.id) }, "Rotate key"))))));
-  } catch (e) { toast(explain(e)); }
+  } catch (e) { fail(e); }
+  loadAdminCatalog();
 }
-async function act(id, a) { try { await post("/v1/providers/" + id + "/" + a); toast("Done"); loadAdmin(); } catch (e) { toast(explain(e)); } }
+async function removeShared(p) {
+  if (!confirm("Remove " + p.name + " from the shared pool? Its key is deleted from the server.")) return;
+  try { await api("/v1/providers/" + p.id, { method: "DELETE" }); toast("Removed"); loadAdmin(); loadModels(); } catch (e) { fail(e); }
+}
+function editLimitsAdmin(p) {
+  limTarget = Object.assign({}, p, { admin: true }); $("limTitle").textContent = p.name + " (shared)";
+  $("lRpm").value = p.rpm; $("lRpd").value = p.rpd; $("lTpm").value = p.tpm; $("lWorkers").value = p.workers || 2; $("lPrio").value = p.priority; $("limDlg").showModal();
+}
+async function act(id, a) { try { await post("/v1/providers/" + id + "/" + a); toast("Done"); loadAdmin(); } catch (e) { fail(e); } }
 async function setKey(p) {
   const k = prompt("New API key for " + p.name + ". It is stored encrypted and not shown again."); if (!k) return;
-  try { await post("/v1/providers/" + p.id + "/key", { api_key: k.trim() }); toast("Key saved"); loadAdmin(); } catch (e) { toast(explain(e)); }
+  try { await post("/v1/providers/" + p.id + "/key", { api_key: k.trim() }); toast("Key saved"); loadAdmin(); } catch (e) { fail(e); }
 }
 function showKey(title, key) {
   const box = $("newKey"); box.classList.remove("hidden");
@@ -765,24 +1210,99 @@ function showKey(title, key) {
 }
 async function rotate(id) {
   if (!confirm("Rotate the key for " + id + "? The old key stops working immediately.")) return;
-  try { const r = await post("/v1/tenants/" + encodeURIComponent(id) + "/rotate-key"); showKey("New key for " + id + ".", r.api_key); } catch (e) { toast(explain(e)); }
+  try { const r = await post("/v1/tenants/" + encodeURIComponent(id) + "/rotate-key"); showKey("New key for " + id + ".", r.api_key); } catch (e) { fail(e); }
 }
 $("addTenant").onclick = async () => {
-  const id = $("newTenant").value.trim(); if (!id) return;
-  try { const r = await post("/v1/tenants", { id, daily_request_limit: parseInt($("newLimit").value || "0", 10) || 0 }); showKey("Tenant " + id + " created.", r.api_key); $("newTenant").value = ""; loadAdmin(); } catch (e) { toast(explain(e)); }
+  const id = $("newTenant").value.trim(), lim = $("newLimit").value.trim(), msg = $("tenantMsg");
+  msg.textContent = "";
+  if (!id) { msg.textContent = "Type a tenant id first, for example my-app."; return; }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) { msg.textContent = "Use letters, digits, dot, dash or underscore only (no spaces), starting with a letter or digit."; return; }
+  if (lim && !/^\d+$/.test(lim)) { msg.textContent = "The daily limit must be a whole number, or empty for no limit."; return; }
+  const b = $("addTenant"); b.disabled = true;
+  try {
+    const r = await post("/v1/tenants", { id, daily_request_limit: parseInt(lim || "0", 10) || 0 });
+    showKey("Tenant " + id + " created.", r.api_key); $("newTenant").value = ""; $("newLimit").value = "";
+    $("actTenant").replaceChildren(); // so the My models list picks up the new tenant
+    loadAdmin();
+  } catch (e) { msg.textContent = explain(e); }
+  b.disabled = false;
 };
 $("bootstrap").onclick = async () => {
-  try { const r = await post("/v1/bootstrap" + ($("storeKeys").checked ? "?store_keys=1" : "")); toast("Added " + r.added.length + ", skipped " + r.skipped.length); loadAdmin(); } catch (e) { toast(explain(e)); }
+  const b = $("bootstrap"); b.disabled = true;
+  try {
+    const r = await post("/v1/bootstrap" + ($("storeKeys").checked ? "?store_keys=1" : "")); const sk = r.skipped || [];
+    toast("Added " + (r.added || []).length + ", skipped " + sk.length);
+    $("bootMsg").textContent = sk.length ? "Skipped because no key was found on the server (set the environment variable and run this again, or paste a key in “Add models for everyone” below):\n" + sk.slice(0, 12).map((x) => "• " + x).join("\n") + (sk.length > 12 ? "\n• … and " + (sk.length - 12) + " more" : "") : "";
+    loadAdmin(); loadModels();
+  } catch (e) { fail(e); }
+  b.disabled = false;
 };
+
+/* ---------- admin: add shared models ---------- */
+async function loadAdminCatalog() {
+  if (!CATALOG) { try { CATALOG = await api("/v1/me/catalog"); CATALOG.providers = CATALOG.providers || []; CATALOG.models = CATALOG.models || []; } catch (e) { $("admMsg").textContent = explain(e); return; } }
+  const opts = () => CATALOG.providers.map((p) => h("option", { value: p.preset }, p.preset));
+  const keep = $("admProv").value, keepC = $("cPreset").value;
+  $("admProv").replaceChildren(...opts()); if (keep) $("admProv").value = keep;
+  $("cPreset").replaceChildren(h("option", { value: "" }, "other (use Base URL)"), ...opts()); if (keepC) $("cPreset").value = keepC;
+  renderAdmModels();
+}
+function renderAdmModels() {
+  const pv = CATALOG.providers.find((p) => p.preset === $("admProv").value); if (!pv) return;
+  $("admKeyLbl").textContent = "API key for " + pv.preset + (pv.key_env ? " (" + pv.key_env + ")" : "");
+  $("admModels").replaceChildren(...CATALOG.models.filter((m) => m.preset === pv.preset).map((m) =>
+    h("label", { class: "inline", style: "margin:0 0 8px;align-items:flex-start" }, h("input", { type: "checkbox", value: m.model, class: "admChk" }),
+      h("span", {}, m.model, " ", m.category === "text" ? inputChips(m.caps, m.caps_source) : h("span", { class: "chip" }, m.category),
+        h("span", { class: "mono faint", style: "display:block" }, (m.rpm ? m.rpm + "/min" : "no per-minute cap") + (m.rpd ? " · " + m.rpd + "/day" : ""))))));
+}
+$("admProv").addEventListener("change", renderAdmModels);
+$("admAll").onclick = () => document.querySelectorAll(".admChk").forEach((c) => { c.checked = true; });
+$("admAdd").onclick = async () => {
+  const models = [...document.querySelectorAll(".admChk:checked")].map((c) => c.value), msg = $("admMsg");
+  if (!models.length) { msg.textContent = "Tick at least one model."; return; }
+  if (!$("admKey").value.trim()) { msg.textContent = "Paste the API key first."; return; }
+  const b = $("admAdd"); b.disabled = true; msg.textContent = "Adding…";
+  try {
+    const r = await post("/v1/providers/catalog", { preset: $("admProv").value, api_key: $("admKey").value.trim(), models });
+    $("admKey").value = ""; msg.textContent = "Added " + (r.added || []).length + ((r.skipped || []).length ? "\nNot added:\n" + r.skipped.map((x) => "• " + x).join("\n") : "");
+    loadAdmin(); loadModels();
+  } catch (e) { msg.textContent = explain(e); }
+  b.disabled = false;
+};
+$("cAdd").onclick = async () => {
+  const msg = $("cMsg"), preset = $("cPreset").value, url = $("cUrl").value.trim(), model = $("cModel").value.trim(), key = $("cKey").value.trim();
+  if (!preset && !url) { msg.textContent = "Pick a provider, or type the Base URL."; return; }
+  if (!model) { msg.textContent = "Type the model id."; return; }
+  if (!key) { msg.textContent = "Paste the API key."; return; }
+  const n = (id) => Math.max(0, parseInt($(id).value || "0", 10) || 0);
+  const caps = [["cImage", "vision"], ["cPdf", "pdf"], ["cAudio", "audio"]].filter(([id]) => $(id).checked).map(([, k]) => k);
+  const body = { model, api_key: key, rpm: n("cRpm"), rpd: n("cRpd"), caps }; if (preset) body.preset = preset; else { body.kind = "openai"; body.base_url = url; }
+  const b = $("cAdd"); b.disabled = true; msg.textContent = "Adding…";
+  try { const r = await post("/v1/providers", body); $("cKey").value = ""; msg.textContent = "Added " + r.name + "."; loadAdmin(); loadModels(); }
+  catch (e) { msg.textContent = explain(e); }
+  b.disabled = false;
+};
+document.querySelectorAll("#admAddTabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("#admAddTabs button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  ["list", "custom"].forEach((q) => $("admPane-" + q).classList.toggle("hidden", q !== b.dataset.p));
+}));
 
 /* ---------- my models ---------- */
 let CATALOG = null, MINE = [];
 async function loadMine() {
-  if (ROLE === "admin" && !$("actTenant").options.length) {
-    try { const ts = await api("/v1/tenants"); $("actTenant").replaceChildren(...ts.map((t) => h("option", { value: t.id }, t.id))); ACT_AS = $("actTenant").value; $("actAs").classList.remove("hidden"); } catch (e) {}
+  if (ROLE === "admin") {
+    try {
+      const ts = (await api("/v1/tenants")) || [], sel = $("actTenant"), have = [...sel.options].map((o) => o.value).join("|");
+      if (have !== ts.map((t) => t.id).join("|")) {
+        const keep = sel.value || ACT_AS || "default";
+        sel.replaceChildren(...ts.map((t) => h("option", { value: t.id }, t.id)));
+        sel.value = ts.some((t) => t.id === keep) ? keep : (ts.some((t) => t.id === "default") ? "default" : (ts[0] && ts[0].id) || "");
+      }
+      ACT_AS = $("actTenant").value; $("actAs").classList.remove("hidden");
+    } catch (e) {}
   }
   try {
-    const d = await api("/v1/me/providers"); MINE = d.own;
+    const d = await api("/v1/me/providers"); d.own = d.own || []; d.shared = d.shared || []; MINE = d.own;
     $("myEmpty").classList.toggle("hidden", d.own.length > 0);
     $("myTable").replaceChildren(...(d.own.length ? [h("thead", {}, h("tr", {}, ...["", "Model", "Reads", "Key", "Used today", "Limits", ""].map((x) => h("th", {}, x)))),
       h("tbody", {}, ...d.own.map((p) => h("tr", {}, h("td", {}, h("span", { class: "dot " + stateClass(p.state), title: p.state })),
@@ -800,31 +1320,33 @@ async function loadMine() {
           h("button", { class: "btn ghost small danger", onclick: () => removeMine(p) }, "Remove"))))))] : []));
     const n = d.shared.length;
     $("sharedNote").textContent = n ? n + " shared model" + (n > 1 ? "s" : "") + " from the server owner also serve your requests after yours: " + d.shared.slice(0, 6).map((x) => x.name).join(", ") + (n > 6 ? ", …" : "") + "." : "No shared models are set up on this server.";
-    CATALOG = await api("/v1/me/catalog"); renderCatalog();
-  } catch (e) { toast(explain(e)); }
+    CATALOG = await api("/v1/me/catalog"); CATALOG.providers = CATALOG.providers || []; CATALOG.models = CATALOG.models || []; renderCatalog();
+    $("oUrlBox").classList.toggle("hidden", !CATALOG.custom_urls);
+  } catch (e) { fail(e); }
 }
 $("actTenant").addEventListener("change", () => { ACT_AS = $("actTenant").value; loadMine(); loadModels(); loadConvs(); });
-async function mineAct(id, a) { try { await post("/v1/me/providers/" + id + "/" + a); loadMine(); } catch (e) { toast(explain(e)); } }
+async function mineAct(id, a) { try { await post("/v1/me/providers/" + id + "/" + a); loadMine(); } catch (e) { fail(e); } }
 async function newKey(p) {
   const k = prompt("New API key for " + p.name + ". It is stored encrypted and not shown again."); if (!k) return;
-  try { await post("/v1/me/providers/" + p.id + "/key", { api_key: k.trim() }); toast("Key saved"); loadMine(); } catch (e) { toast(explain(e)); }
+  try { await post("/v1/me/providers/" + p.id + "/key", { api_key: k.trim() }); toast("Key saved"); loadMine(); } catch (e) { fail(e); }
 }
 async function removeMine(p) {
   if (!confirm("Remove " + p.name + "? Its key is deleted from the server.")) return;
-  try { await api("/v1/me/providers/" + p.id, { method: "DELETE" }); loadMine(); loadModels(); } catch (e) { toast(explain(e)); }
+  try { await api("/v1/me/providers/" + p.id, { method: "DELETE" }); loadMine(); loadModels(); } catch (e) { fail(e); }
 }
 let limTarget = null;
 function editLimits(p) { limTarget = p; $("limTitle").textContent = p.name; $("lRpm").value = p.rpm; $("lRpd").value = p.rpd; $("lTpm").value = p.tpm; $("lWorkers").value = p.workers || 2; $("lPrio").value = p.priority; $("limDlg").showModal(); }
 $("limForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value !== "ok") return;
   const n = (id) => Math.max(0, parseInt($(id).value || "0", 10) || 0);
-  try { await post("/v1/me/providers/" + limTarget.id + "/limits", { rpm: n("lRpm"), rpd: n("lRpd"), tpm: n("lTpm"), workers: n("lWorkers"), priority: n("lPrio") }); toast("Limits saved"); loadMine(); } catch (err) { toast(explain(err)); }
+  try { await post((limTarget.admin ? "/v1/providers/" : "/v1/me/providers/") + limTarget.id + "/limits", { rpm: n("lRpm"), rpd: n("lRpd"), tpm: n("lTpm"), workers: n("lWorkers"), priority: n("lPrio") }); toast("Limits saved"); limTarget.admin ? loadAdmin() : loadMine(); } catch (err) { fail(err); }
 });
 
 function renderCatalog() {
   const sel = $("catProv"), keep = sel.value;
   sel.replaceChildren(...CATALOG.providers.map((p) => h("option", { value: p.preset }, p.preset)));
   if (keep) sel.value = keep; renderCatModels();
+  const ko = $("oProv").value; $("oProv").replaceChildren(...CATALOG.providers.map((p) => h("option", { value: p.preset }, p.preset))); if (ko) $("oProv").value = ko;
 }
 function renderCatModels() {
   const pv = CATALOG.providers.find((p) => p.preset === $("catProv").value); if (!pv) return;
@@ -843,12 +1365,27 @@ $("catAdd").onclick = async () => {
   if (!$("catKey").value.trim()) { $("catMsg").textContent = "Paste your API key first."; return; }
   try {
     const r = await post("/v1/me/catalog/add", { preset: $("catProv").value, api_key: $("catKey").value.trim(), models });
-    $("catKey").value = ""; $("catMsg").textContent = "Added " + r.added.length + (r.skipped && r.skipped.length ? ". Skipped: " + r.skipped.join("; ") : ""); loadMine(); loadModels();
+    $("catKey").value = ""; $("catMsg").textContent = "Added " + (r.added || []).length + (r.skipped && r.skipped.length ? ". Skipped: " + r.skipped.join("; ") : ""); loadMine(); loadModels();
   } catch (e) { $("catMsg").textContent = explain(e); }
+};
+$("oAdd").onclick = async () => {
+  const msg = $("oMsg"), model = $("oModel").value.trim(), key = $("oKey").value.trim(), url = $("oUrl").value.trim(), preset = $("oProv").value;
+  const pv = CATALOG && CATALOG.providers.find((p) => p.preset === preset);
+  if (!model) { msg.textContent = "Type the model id."; return; }
+  if (!key && !(pv && pv.needs_key === false)) { msg.textContent = "Paste your API key."; return; }
+  const caps = [["oImage", "vision"], ["oPdf", "pdf"], ["oAudio", "audio"]].filter(([id]) => $(id).checked).map(([, k]) => k);
+  const one = { preset, model, api_key: key, caps }; if (url && CATALOG.custom_urls) one.base_url = url;
+  const b = $("oAdd"); b.disabled = true; msg.textContent = "Adding…";
+  try {
+    const r = await post("/v1/me/import", { providers: [one] }), bad = Object.entries(r.failed || {});
+    if ((r.added || []).length) { msg.textContent = "Added " + r.added[0] + "."; $("oKey").value = ""; $("oModel").value = ""; loadMine(); loadModels(); }
+    else msg.textContent = bad.length ? bad.map(([k, v]) => v).join("\n") : "Nothing was added.";
+  } catch (e) { msg.textContent = explain(e); }
+  b.disabled = false;
 };
 async function loadOllama() {
   try {
-    const d = await api("/v1/me/ollama"); const have = new Set(MINE.map((p) => p.model));
+    const d = await api("/v1/me/ollama"); d.models = d.models || []; const have = new Set(MINE.map((p) => p.model));
     $("ollamaInfo").textContent = d.available ? (d.models.length ? "Models installed on this server's Ollama. They run on the server's hardware and never hit a quota. airouter asks Ollama which ones can see images." : "Ollama is running but has no models. Install one with: ollama pull gemma3:4b") : d.error;
     $("ollamaModels").replaceChildren(...d.models.map((m) => h("label", { class: "inline", style: "margin:0 0 8px" },
       h("input", Object.assign({ type: "checkbox", value: m.name, class: "olChk" }, have.has(m.name) ? { disabled: "disabled" } : {})),
@@ -858,7 +1395,7 @@ async function loadOllama() {
 $("ollamaRefresh").onclick = loadOllama;
 $("ollamaAdd").onclick = async () => {
   const models = [...document.querySelectorAll(".olChk:checked")].map((c) => c.value); if (!models.length) { $("ollamaMsg").textContent = "Tick at least one model."; return; }
-  try { const r = await post("/v1/me/ollama/add", { models }); $("ollamaMsg").textContent = "Added " + r.added.length + (r.skipped && r.skipped.length ? ". Skipped: " + r.skipped.join("; ") : ""); await loadMine(); loadOllama(); loadModels(); } catch (e) { $("ollamaMsg").textContent = explain(e); }
+  try { const r = await post("/v1/me/ollama/add", { models }); $("ollamaMsg").textContent = "Added " + (r.added || []).length + (r.skipped && r.skipped.length ? ". Skipped: " + r.skipped.join("; ") : ""); await loadMine(); loadOllama(); loadModels(); } catch (e) { $("ollamaMsg").textContent = explain(e); }
 };
 $("jsonFile").addEventListener("change", async (e) => { const f = e.target.files[0]; if (f) $("jsonIn").value = await f.text(); });
 $("jsonImport").onclick = async () => {
@@ -872,11 +1409,11 @@ $("jsonExport").onclick = async () => {
   try {
     const res = await fetch(BASE + "/v1/me/export", { headers: authHeaders() });
     const url = URL.createObjectURL(await res.blob()); const a = h("a", { href: url, download: "airouter-models.json" }); document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-  } catch (e) { toast(explain(e)); }
+  } catch (e) { fail(e); }
 };
 document.querySelectorAll("#addTabs button").forEach((b) => b.addEventListener("click", () => {
   document.querySelectorAll("#addTabs button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  ["list", "ollama", "json"].forEach((p) => $("pane-" + p).classList.toggle("hidden", p !== b.dataset.p));
+  ["list", "own", "ollama", "json"].forEach((p) => $("pane-" + p).classList.toggle("hidden", p !== b.dataset.p));
   if (b.dataset.p === "ollama") loadOllama();
 }));
 

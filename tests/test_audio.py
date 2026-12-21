@@ -8,7 +8,7 @@ import pytest
 from airouter import attach as _attach
 from airouter import convert as C
 from airouter.types import (
-    AirouterError, Attachment, Message, Request, SpeakRequest, Tenant, TenantLimitError,
+    AirouterError, Attachment, ErrNoProviders, Message, Request, SpeakRequest, Tenant, TenantLimitError,
     TranscribeRequest,
 )
 from conftest import add_provider
@@ -109,7 +109,7 @@ def test_speak_tenant_cap_and_own_flag(make_router, mock, mock2):
 def test_speak_no_tts_provider(make_router, mock):
     r = make_router()
     add_provider(r, mock)  # chat only
-    with pytest.raises(RuntimeError, match="no TTS providers"):
+    with pytest.raises(ErrNoProviders, match="no TTS providers"):
         r.speak(SpeakRequest(text="hi"))
 
 
@@ -141,7 +141,7 @@ def test_transcribe_validation_and_no_provider(make_router, mock):
     add_provider(r, mock)
     with pytest.raises(AirouterError):
         r.transcribe(TranscribeRequest(audio=b"", filename="a.wav"))
-    with pytest.raises((RuntimeError, AirouterError)):   # no STT provider configured
+    with pytest.raises(ErrNoProviders):   # no STT provider configured
         r.transcribe(TranscribeRequest(audio=WAV, filename="a.wav"))
 
 

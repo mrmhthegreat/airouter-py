@@ -1,7 +1,5 @@
 """File attachments: detection, validation and reading files as text.
 
-Python port of ``pkg/router/attach.go``.
-
 Callers attach images, PDFs, audio, text and Word documents to a message. The
 router detects what each file *is* from its bytes (names and declared MIME types
 are only hints), checks limits, and either sends the file natively to a model that
@@ -11,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import re
 import shutil
 import subprocess
 import threading
@@ -21,6 +18,7 @@ from typing import Optional
 from xml.etree import ElementTree
 
 from .types import (
+    AirouterError,
     ATTACH_AUDIO,
     ATTACH_IMAGE,
     ATTACH_PDF,
@@ -39,7 +37,7 @@ MAX_TEXT_CHARS = 200_000            # characters of one file put into the prompt
 MAX_TOTAL_TEXT_CHARS = 400_000      # characters of all files together
 
 ERR_NO_PDF_TEXT = ("reading PDFs as text needs pdftotext (apt install poppler-utils), the pypdf package "
-                   "(pip install airouter-py[pdf]) or a model with the pdf capability")
+                   "(pip install pypdf) or a model with the pdf capability")
 
 
 # ---------------------------------------------------------------------------
@@ -72,14 +70,13 @@ def pdf_to_text(data: bytes) -> str:
         if p.returncode != 0:
             raise ValueError("pdftotext failed: " + truncate(p.stderr.decode("utf-8", "replace"), 200))
         return p.stdout[: 8 << 20].decode("utf-8", "replace")  # a hostile PDF must not fill memory
-    pypdf = _pypdf()
-    if pypdf is None:
+    if _pypdf() is None:
         raise ValueError(ERR_NO_PDF_TEXT)
+    from .rag.pdf import read_with_pypdf  # in a process of its own: the file is untrusted
     try:
-        reader = pypdf.PdfReader(io.BytesIO(data))
-        return "\n".join((pg.extract_text() or "") for pg in reader.pages)[: 8 << 20]
-    except Exception as e:  # noqa: BLE001
-        raise ValueError(f"pypdf failed: {e}") from e
+        return "\n".join(read_with_pypdf(data))[: 8 << 20]
+    except AirouterError as e:
+        raise ValueError(f"this PDF could not be read as text: {e}") from e
 
 
 # ---------------------------------------------------------------------------
@@ -295,4 +292,3 @@ def new_attach_set(msgs: list[Message]) -> AttachSet:
     return s
 
 
-_ = re  # (re is kept for parity with caps patterns elsewhere)

@@ -1,7 +1,5 @@
 """Saved request history: recording, conversation context, listing and deletion.
 
-Python port of ``pkg/router/history.go``.
-
 When history is enabled, every ``generate``, ``speak``, ``transcribe`` and
 ``embed`` call is saved in the database with its prompt, response, provider,
 model, tokens, latency and failed attempts. Files you attach are **not** stored
@@ -36,7 +34,6 @@ from .types import (
     BadRequestError,
     ConversationSummary,
     ErrNotFound,
-    ErrUnknownTenant,
     HistoryDelete,
     HistoryEntry,
     HistoryQuery,
@@ -48,7 +45,6 @@ from .types import (
 if TYPE_CHECKING:  # pragma: no cover
     from .router import Router
 
-MAX_HISTORY_CONTEXT_CHARS = 60_000
 MAX_HISTORY_TURNS = 50
 MAX_METADATA_PAIRS = 20
 
@@ -227,48 +223,6 @@ def failed_attachment_meta(req: Request) -> list[AttachmentResult]:
     return out
 
 
-def with_history_context(r: "Router", req: Request) -> Request:
-    """Put the last N turns of the conversation, from saved history, in front of the request.
-
-    The saved entry of THIS request keeps only what the caller sent, so history
-    does not grow with every turn.
-    """
-    if req.history_turns < 0 or req.history_turns > MAX_HISTORY_TURNS:
-        raise BadRequestError(f"history_turns must be between 1 and {MAX_HISTORY_TURNS}")
-    if not req.conversation_id:
-        raise BadRequestError("history_turns needs a conversation_id")
-    if not r._hist.opts.enabled:
-        raise BadRequestError("history_turns needs history to be turned on")
-    t = r.store.tenant_by_id(req.tenant_id)
-    if t is None:
-        raise ErrUnknownTenant()
-    if t.no_history:
-        raise BadRequestError("history is turned off for this tenant")
-    entries, _ = r.store.list_history(HistoryQuery(
-        tenant_id=req.tenant_id, kind=HISTORY_CHAT, conversation_id=req.conversation_id,
-        status="ok", limit=req.history_turns))
-    turns: list[tuple[Message, Message]] = []  # newest first
-    budget = MAX_HISTORY_CONTEXT_CHARS
-    for e in entries:
-        if not (e.response or "").strip():
-            continue
-        user = e.prompt
-        if e.attachments:
-            user += "\n[earlier attachments, not sent again: " + ", ".join(a.filename for a in e.attachments) + "]"
-        cost = len(user) + len(e.response)
-        if cost > budget:
-            break
-        budget -= cost
-        turns.append((Message("user", user), Message("assistant", e.response)))
-    msgs: list[Message] = []
-    for u, a in reversed(turns):  # oldest first
-        msgs.extend((u, a))
-    cur = list(req.messages)
-    if not cur and req.prompt:
-        cur = [Message("user", req.prompt)]
-    return dataclasses.replace(req, messages=msgs + cur, prompt="")
-
-
 # ---------------------------------------------------------------------------
 # wrappers: the public entry points that save history around the core call
 # ---------------------------------------------------------------------------
@@ -278,13 +232,17 @@ def generate_with_history(r: "Router", req: Request) -> Response:
     start = r.now()
     if not req.tenant_id:
         req.tenant_id = DEFAULT_TENANT_ID
+    from . import router_context as _ctx
     sent = req
-    if req.history_turns != 0:
-        req = with_history_context(r, req)
+    info = None
+    _ctx.check_context_mode(req.context_mode)
+    if req.history_turns != 0 or req.context_mode == _ctx.CONTEXT_SUMMARY:
+        req, info = _ctx.with_history_context(r, req)
     resp: Optional[Response] = None
     err: Optional[BaseException] = None
     try:
         resp = r._generate(req)
+        resp.context = info
         return resp
     except AirouterError as ex:
         err = ex

@@ -1,6 +1,4 @@
 """Status and usage reports.
-
-Python port of ``pkg/router/status.go``.
 """
 from __future__ import annotations
 

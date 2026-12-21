@@ -1,4 +1,4 @@
-"""The public ``airouter.open()`` facade exposes everything the Go package does."""
+"""The public ``airouter.open()`` facade exposes the whole library."""
 from __future__ import annotations
 
 import airouter

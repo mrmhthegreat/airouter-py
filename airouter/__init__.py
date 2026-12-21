@@ -1,7 +1,6 @@
 """airouter — one-import way to use airouter from your own Python project.
 
-Python port of the Go ``airouter.go`` facade. Free-tier AI providers behind
-one call, with automatic failover, limit tracking and encrypted key storage.
+Free-tier AI providers behind one call, with automatic failover, limit tracking and encrypted key storage.
 
 Example::
 
@@ -23,7 +22,7 @@ Example::
 from __future__ import annotations
 
 import os
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from .router import (
     HistoryOptions,
@@ -45,11 +44,14 @@ from .store import (
     open_sqlite_store,
 )
 from .types import (
+    AirouterError,
     Attachment,
     AttachmentResult,
     Attempt,
     BadRequestError,
     CloneVoiceRequest,
+    ContextInfo,
+    ContextSummary,
     ConversationSummary,
     EmbedRequest,
     EmbedResponse,
@@ -64,6 +66,7 @@ from .types import (
     VoiceSample,
     VoiceSettings,
     ErrBadRequest,
+    ErrConflict,
     ErrNoProviders,
     ErrNotFound,
     ErrTenantDisabled,
@@ -86,7 +89,7 @@ from .types import (
 )
 from . import elevenlabs, preset
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 
 # ---------------------------------------------------------------------------
@@ -94,7 +97,11 @@ __version__ = "0.2.0"
 # ---------------------------------------------------------------------------
 
 
-class Client:
+# For editors and type checkers a Client has every Router method (they are attached in __init__).
+_ClientBase = Router if TYPE_CHECKING else object
+
+
+class Client(_ClientBase):
     """A :class:`Router` plus conveniences.
 
     Every :class:`Router` method (``generate``, ``speak``, ``transcribe``,
@@ -119,6 +126,10 @@ class Client:
             # history
             "list_history", "get_history", "delete_history", "conversations", "conversation",
             "purge_history", "history_enabled", "set_tenant_history",
+            # long conversations
+            "conversation_summary", "summarize_conversation", "fork_conversation",
+            # shared pool
+            "add_shared_catalog", "update_provider_limits", "allows_custom_base_url",
             # embeddings, voices, capabilities, dashboards
             "embed", "list_voices", "clone_voice", "delete_voice", "share_voice",
             "set_provider_caps", "reset_provider_caps", "discover_caps",
@@ -200,12 +211,13 @@ class Client:
         return new_handler(self.router, admin_token)
 
 
-def open(o: Options) -> Client:
+def open(o: Optional[Options] = None) -> Client:
     """Open the SQLite database and return a ready client.
 
     Provider keys are encrypted with ``$AIROUTER_SECRET`` or a key file next
     to the database.
     """
+    o = o or Options()
     if not o.store:
         db = o.db or os.environ.get("AIROUTER_DB", "") or "airouter.db"
         logf = o.logf
@@ -214,12 +226,11 @@ def open(o: Options) -> Client:
     return new_client(o.store, o)
 
 
-def new_client(st: Store, o: Options) -> Client:
+def new_client(st: Store, o: Optional[Options] = None) -> Client:
     """Build a client on any :class:`Store` (for example :class:`MemoryStore` in tests, or your own Postgres impl)."""
-    ro = o
-    ro.store = st
-    r = new(ro)
-    return Client(r)
+    o = o or Options()
+    o.store = st
+    return Client(new(o))
 
 
 __all__ = [
@@ -264,9 +275,13 @@ __all__ = [
     "HistoryQuery",
     "HistoryDelete",
     "ConversationSummary",
+    "ContextInfo",
+    "ContextSummary",
     # errors
+    "AirouterError",
     "BadRequestError",
     "ErrBadRequest",
+    "ErrConflict",
     "ErrNoProviders",
     "ErrNotFound",
     "ErrTenantDisabled",
@@ -281,7 +296,7 @@ __all__ = [
     "ErrConsentRequired",
     "ErrVoiceCloneNotAllowed",
     "ErrVoiceNotFound",
-    # subpackages
+    # subpackages (airouter.rag, the knowledge bases, is imported on its own)
     "preset",
     "elevenlabs",
     "__version__",

@@ -1,6 +1,6 @@
 """Built-in provider catalog and curated free-tier model list.
 
-Python port of ``pkg/preset/preset.go``. The module contains two things:
+The module contains two things:
 
 * ``DEFINITIONS`` — connection defaults (base URL, env var name, timezone,
   behaviour flags) for every OpenAI-compatible and Ollama provider we know
@@ -10,8 +10,8 @@ Python port of ``pkg/preset/preset.go``. The module contains two things:
   ``verified_on`` date because free-tier limits move.
 
 Presets deliberately contain ONLY connection defaults and behaviour flags,
-never model ids or limits: those live in ``FreePool`` because they change
-more often. Limits in ``FreePool`` carry a "verified" date — when in doubt,
+never model ids or limits: those live in ``FREE_POOL`` because they change
+more often. Limits in ``FREE_POOL`` carry a "verified" date — when in doubt,
 re-check the provider's console.
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ class Definition:
     category: str = ""            # default category for this preset's models
 
 
-# Catalog of provider connection defaults. Mirrors ``Definitions`` in Go.
+# Catalog of provider connection defaults.
 DEFINITIONS: dict[str, Definition] = {
     "groq": Definition(
         kind="openai",

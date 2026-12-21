@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Optional
 
@@ -12,6 +13,20 @@ import airouter
 from airouter import router as _router
 from airouter.store import MemoryStore
 from airouter.types import ProviderConfig
+
+
+class Stream:
+    """A streamed answer for ``MockProvider.handler``."""
+
+    def __init__(self, pieces: list[str], pause: float = 0.0, cut: bool = False) -> None:
+        self.pieces, self.pause, self.cut = pieces, pause, cut
+
+
+def sse(*words: str, tokens: int = 0) -> list[str]:
+    out = [f"data: {json.dumps({'choices': [{'delta': {'content': w}}]})}\n\n" for w in words]
+    if tokens:
+        out.append(f"data: {json.dumps({'choices': [], 'usage': {'total_tokens': tokens}})}\n\n")
+    return out + ["data: [DONE]\n\n"]
 
 
 class MockProvider:
@@ -50,6 +65,8 @@ class MockProvider:
                                    "usage": {"total_tokens": 11}}
                     else:
                         payload = {"error": {"message": f"mock error {status}"}}
+                if isinstance(payload, Stream):
+                    return self._stream(payload)
                 data = payload if isinstance(payload, (bytes, bytearray)) else json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/octet-stream" if isinstance(payload, (bytes, bytearray)) else "application/json")
@@ -57,7 +74,25 @@ class MockProvider:
                 self.end_headers()
                 self.wfile.write(data)
 
-            do_POST = do_GET = do_DELETE = _serve
+            def _stream(self, s: "Stream") -> None:
+                """Send pieces one by one with chunked encoding; a cut-off stream ends without its last chunk."""
+                self.protocol_version = "HTTP/1.1"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                for piece in s.pieces:
+                    raw = piece.encode()
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(raw), raw))
+                    self.wfile.flush()
+                    if s.pause:
+                        time.sleep(s.pause)
+                if not s.cut:
+                    self.wfile.write(b"0\r\n\r\n")
+                self.close_connection = True
+
+            do_POST = do_GET = do_DELETE = do_PUT = _serve
 
         self._srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self._t = threading.Thread(target=self._srv.serve_forever, daemon=True)

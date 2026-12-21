@@ -1,6 +1,4 @@
 """One call for a dashboard: a tenant's cap, usage and live provider state.
-
-Python port of ``pkg/router/overview.go``.
 """
 from __future__ import annotations
 
@@ -63,8 +61,8 @@ def tenant_overview(r: "Router", tenant_id: str = "") -> TenantOverview:
     loc = loc_for(t.tz)
     local = _dt.datetime.fromtimestamp(now, loc)
     day = local.strftime("%Y-%m-%d")
-    total = r.store.tenant_day_usage(tenant_id, day)
-    pool = r.store.tenant_pool_day_usage(tenant_id, day)
+    total = r._cap_used(tenant_id, day, False)
+    pool = r._cap_used(tenant_id, day, True)
     own_names = {s.name for s in own}
     own_served = sum(max(0, u.tenant_requests - u.tenant_errors) for u in usage.providers if u.provider in own_names)
 

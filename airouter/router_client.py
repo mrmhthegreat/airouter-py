@@ -1,6 +1,6 @@
 """Single upstream call — sends one request to one provider.
 
-Python port of ``pkg/router/client.go``. Builds the right body shape for
+Builds the right body shape for
 OpenAI-compatible vs Ollama, applies JSON-mode and system-role quirks, and
 turns non-2xx responses into :class:`~airouter.types.HTTPError`.
 """
@@ -8,13 +8,17 @@ from __future__ import annotations
 
 import dataclasses
 import json as _json
-from typing import Any
+import time
+from typing import Any, Callable, Optional
 
 import requests
 
 from .limiter import BadResponseError
 from .ratelimit import parse_retry_after
 from .types import AttachmentResult, HTTPError, Message, ProviderConfig, Request, truncate
+
+
+MAX_STREAM_LINE = 4 << 20
 
 
 def _fold_system(msgs: list[Message]) -> list[Message]:
@@ -44,6 +48,100 @@ def openai_fixed_temperature(p: ProviderConfig) -> bool:
     """OpenAI's reasoning models (o1, o3, o4, gpt-5 families) only accept the default
     temperature and answer HTTP 400 when one is sent."""
     return is_openai(p) and p.model.lower().startswith(("o1", "o3", "o4", "gpt-5"))
+
+
+def _stream_lines(resp: requests.Response):
+    """Lines of a streamed body as they arrive, whatever size the pieces come in."""
+    chunked = bool(getattr(resp.raw, "chunked", False))
+    buf = b""
+    # With chunked encoding every piece is handed over as it arrives. Without it, reading more than a
+    # byte at a time would hold words back until the block is full.
+    for piece in resp.iter_content(chunk_size=None if chunked else 1):
+        buf += piece
+        if b"\n" not in piece:
+            if len(buf) > MAX_STREAM_LINE:
+                raise requests.exceptions.ChunkedEncodingError("a line of the stream is too long")
+            continue
+        *lines, buf = buf.split(b"\n")
+        yield from lines
+    if buf:
+        yield buf
+
+
+def read_stream(resp: requests.Response, ollama: bool, emit: Callable[[str], None],
+                deadline: float = float("inf")) -> tuple[str, int, Optional[Exception]]:
+    """Read a streamed chat answer and hand each piece of text to ``emit`` as it arrives.
+
+    Understands server-sent events from OpenAI-compatible providers (``data: {...}`` ending with
+    ``data: [DONE]``) and the line-delimited JSON of Ollama. Returns the whole text, the token count (an
+    estimate of 4 characters per token when the provider reports none) and an error or ``None``.
+    """
+    parts: list[str] = []
+    tokens = 0
+    plain: list[bytes] = []  # a provider that ignores "stream": true answers with one ordinary JSON body
+    first = True
+
+    def result(err: Optional[Exception] = None):
+        text = "".join(parts)
+        return text, tokens or len(text) // 4, err
+
+    try:
+        for raw in _stream_lines(resp):
+            if time.monotonic() > deadline:
+                return result(requests.exceptions.ReadTimeout("the answer took too long (timed out)"))
+            line = raw.strip()
+            if not line:
+                continue
+            if first:
+                first = False
+                if not ollama and line.startswith(b"{"):
+                    plain.append(raw)
+                    continue
+            if plain:
+                plain.append(raw)
+                continue
+            if line.startswith(b":"):
+                continue
+            if not ollama:
+                if not line.startswith(b"data:"):
+                    continue
+                line = line[5:].strip()
+                if line == b"[DONE]":
+                    break
+            try:
+                d = _json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict):
+                continue
+            if d.get("error"):
+                e = d["error"]
+                return result(BadResponseError(f"provider stream error: {e.get('message', '') if isinstance(e, dict) else e}"))
+            if ollama:
+                piece = (d.get("message") or {}).get("content") or ""
+            else:
+                tokens = int((d.get("usage") or {}).get("total_tokens") or 0) or tokens
+                choices = d.get("choices") or []
+                piece = ((choices[0].get("delta") or {}).get("content") or "") if choices else ""
+            if piece:
+                parts.append(piece)
+                emit(piece)
+            if ollama and d.get("done"):
+                tokens = int(d.get("prompt_eval_count") or 0) + int(d.get("eval_count") or 0)
+                break
+    except requests.RequestException as e:
+        return result(e)
+    if plain:
+        data = b"\n".join(plain)
+        try:
+            d = _json.loads(data)
+            text = d["choices"][0]["message"].get("content") or ""
+        except (ValueError, LookupError, TypeError, AttributeError):
+            return "", 0, BadResponseError(f"bad response: {truncate(data.decode('utf-8', 'replace'), 160)}")
+        if text:
+            emit(text)
+        return text, int((d.get("usage") or {}).get("total_tokens") or 0), None
+    return result()
 
 
 def call_provider(r, p: ProviderConfig, msgs: list[Message], req: Request, aset=None):
@@ -103,13 +201,24 @@ def call_provider(r, p: ProviderConfig, msgs: list[Message], req: Request, aset=
         if req.json and p.use_json_mode():
             body["response_format"] = {"type": "json_object"}
 
-    try:
-        resp = r.session.post(url, json=body, headers=headers, timeout=r.attempt_timeout)
+    stream = req.on_token is not None
+    if stream:
+        body["stream"] = True
+        if p.kind != "ollama" and is_openai(p):
+            body["stream_options"] = {"include_usage": True}
+
+    try:  # a body that is cut off halfway raises here too: an outage, not a bad answer
+        resp = r.session.post(url, json=body, headers=headers, timeout=r.attempt_timeout, stream=stream)
+        resp_headers = dict(resp.headers)
+        if stream and resp.status_code // 100 == 2:
+            with resp:
+                text, tokens, err = read_stream(resp, p.kind == "ollama", req.on_token,
+                                                time.monotonic() + r.attempt_timeout)
+            return text, tokens, resp_headers, handled, err
+        data = resp.content
     except requests.RequestException as e:
         return "", 0, None, handled, e
 
-    resp_headers = dict(resp.headers)
-    data = resp.content
     if resp.status_code // 100 != 2:
         ra = parse_retry_after(resp.headers.get("Retry-After", ""), r.now())
         return "", 0, resp_headers, handled, HTTPError(
@@ -121,20 +230,22 @@ def call_provider(r, p: ProviderConfig, msgs: list[Message], req: Request, aset=
 
     try:
         payload = _json.loads(data)
+        if not isinstance(payload, dict):
+            raise ValueError("not an object")
     except ValueError:
         return "", 0, resp_headers, handled, BadResponseError(f"bad response: {truncate(data.decode('utf-8', 'replace'), 160)}")
 
     if p.kind == "ollama":
-        msg = (payload.get("message") or {}).get("content", "")
-        tokens = int(payload.get("prompt_eval_count", 0)) + int(payload.get("eval_count", 0))
+        msg = (payload.get("message") or {}).get("content") or ""
+        tokens = int(payload.get("prompt_eval_count") or 0) + int(payload.get("eval_count") or 0)
         return msg, tokens, resp_headers, handled, None
 
     choices = payload.get("choices") or []
     if not choices:
         return "", 0, resp_headers, handled, BadResponseError(f"bad response: {truncate(data.decode('utf-8', 'replace'), 160)}")
-    content = (choices[0].get("message") or {}).get("content", "")
+    content = (choices[0].get("message") or {}).get("content") or ""
     usage = payload.get("usage") or {}
-    tokens = int(usage.get("total_tokens", 0))
+    tokens = int(usage.get("total_tokens") or 0)
     return content, tokens, resp_headers, handled, None
 
 

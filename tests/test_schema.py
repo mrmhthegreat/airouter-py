@@ -1,8 +1,4 @@
-"""The SQLite schema is shared with the Go implementation (same file format). Keep it in sync.
-
-Verified against pkg/store/sqlstore.go and pkg/store/history.go of github.com/mrmhthegreat/airouter:
-the Go schema SQL was executed in SQLite and every table, column, type and index compared.
-"""
+"""The SQLite schema is a file format that other programs open: change it only by adding to it."""
 from __future__ import annotations
 
 import sqlite3
@@ -12,6 +8,7 @@ import pytest
 from airouter.store import SQLStore
 
 GOLDEN = {
+    "context_summaries": ["tenant_id", "conversation_id", "summary", "covers_until", "turns", "updated_ns"],
     "history": ["id", "tenant_id", "created_ns", "kind", "conversation_id", "provider", "model", "own", "status",
                 "error", "system", "prompt", "response", "tokens", "latency_ms", "truncated", "data"],
     "provider_pause": ["provider_id", "until", "reason"],
@@ -66,3 +63,18 @@ def test_old_database_is_upgraded_in_place(tmp_path):
 def test_file_database_uses_wal_and_busy_timeout(tmp_path, pragma, expect):
     db = SQLStore(str(tmp_path / "x.db"))._db
     assert db.execute(f"PRAGMA {pragma}").fetchone()[0] == expect
+
+
+def test_knowledge_tables_live_in_the_same_file(tmp_path):
+    from airouter import rag, router
+    from airouter.store import open_sqlite_store
+    st, _ = open_sqlite_store(str(tmp_path / "a.db"))
+    rag.new(router.new(router.Options(store=st))).create_kb("default", "Docs")
+    st.close()
+    db = sqlite3.connect(tmp_path / "a.db")
+    assert db.execute("SELECT id, tenant_id FROM rag_kbs").fetchall() == [("docs", "default")]
+    assert _cols(db, "rag_kbs") == ["tenant_id", "id", "name", "provider", "model", "dims", "chunk_tokens", "rev",
+                                    "created_ns", "vstore"]
+    assert _cols(db, "rag_docs") == ["id", "tenant_id", "kb_id", "name", "kind", "bytes", "hash", "chunks", "created_ns",
+                                     "meta", "source"]
+    assert _cols(db, "rag_chunks") == ["id", "tenant_id", "kb_id", "doc_id", "ord", "text", "page", "section", "tokens", "vec"]

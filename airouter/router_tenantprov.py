@@ -1,6 +1,6 @@
 """Tenant self-service: own models, keys, limits, Ollama.
 
-Python port of ``pkg/router/tenantprov.go``. Every tenant can manage THEIR
+Every tenant can manage THEIR
 OWN models, keys and limits: pick models from the preset catalog (or from
 the Ollama server), paste their own API key, set their own limits, or
 import a JSON file. Their providers are private (other tenants never see

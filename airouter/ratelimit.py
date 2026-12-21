@@ -1,6 +1,6 @@
 """Rate-limit header / body parsing.
 
-Python port of ``pkg/router/ratelimit.go``. Providers tell us part of their
+Providers tell us part of their
 limits through HTTP response headers and 429 bodies. The functions here turn
 those into a structured :class:`RateInfo` so the router can:
 

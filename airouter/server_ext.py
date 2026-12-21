@@ -1,7 +1,7 @@
-"""HTTP routes added in the Go-parity release: history, conversations, voices, embeddings,
+"""More HTTP routes: history, conversations, voices, embeddings,
 overview, tenant cap updates, attachments (multipart and OpenAI content parts).
 
-Registered by :func:`airouter.server.new_handler`. Python port of ``pkg/server/{history,voices,openai}.go``.
+Registered by :func:`airouter.server.new_handler`.
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import base64
 import binascii
 import json as _json
 import re
-import time
+import secrets
 from typing import Any
 from urllib.parse import unquote_to_bytes
 
@@ -190,8 +190,16 @@ def metadata_from(m: Any) -> dict[str, str]:
     return {str(k): str(v) for k, v in m.items()} if isinstance(m, dict) else {}
 
 
+def content_length(req: StarletteRequest) -> int:
+    """The announced body size, 0 when unknown."""
+    try:
+        return int(req.headers.get("content-length") or 0)
+    except ValueError:
+        return 0
+
+
 async def read_upload(upload, limit: int) -> bytes:
-    data = await upload.read()
+    data = await upload.read(limit + 1)
     if len(data) > limit:
         raise ValueError(f"{upload.filename} is larger than {limit >> 20} MB")
     return data
@@ -334,7 +342,72 @@ async def get_conversation(req: StarletteRequest) -> Response:
         return S._err_response(e)
     title = next((" ".join(e.prompt.split())[:80] + ("…" if len(" ".join(e.prompt.split())) > 80 else "")
                   for e in es if e.prompt), "")
-    return JSONResponse({"conversation_id": cid, "title": title, "entries": [e.to_dict() for e in es]})
+    out: dict[str, Any] = {"conversation_id": cid, "title": title, "entries": [e.to_dict() for e in es]}
+    s = await run(router.conversation_summary, t.id, cid)
+    if s is not None:
+        out["summary"] = s.to_dict()
+    return JSONResponse(out)
+
+
+async def conversation_summary(req: StarletteRequest) -> Response:
+    """GET /v1/conversations/{id}/summary: the saved rolling summary, or {"summary": null}."""
+    router: Router = req.app.state.router
+    t, err = S._resolve_tenant(router, req.app.state.admin_token, req)
+    if err:
+        return err
+    s = await run(router.conversation_summary, t.id, req.path_params["id"])
+    return JSONResponse({"conversation_id": req.path_params["id"], "summary": s.to_dict() if s else None})
+
+
+async def _optional_object(req: StarletteRequest) -> dict[str, Any]:
+    """The JSON object in the body, {} for an empty body."""
+    raw = await req.body()
+    if not raw.strip():
+        return {}
+    d = _json.loads(raw)
+    if not isinstance(d, dict):
+        raise ValueError("expected an object")
+    return d
+
+
+async def summarize_conversation(req: StarletteRequest) -> Response:
+    """POST /v1/conversations/{id}/summarize {"keep": 0}: summarize now. ``keep`` = how many of the latest
+    turns stay out of the summary (default 0 = summarize everything)."""
+    router: Router = req.app.state.router
+    t, err = S._resolve_tenant(router, req.app.state.admin_token, req)
+    if err:
+        return err
+    try:
+        keep = int((await _optional_object(req)).get("keep") or 0)
+    except (ValueError, TypeError):
+        return _err(400, 'send {"keep": 0}')
+    try:
+        s = await run(router.summarize_conversation, t.id, req.path_params["id"], keep)
+    except ErrNotFound:
+        return _err(404, "nothing to summarize yet: this conversation has no answered messages")
+    except AirouterError as e:
+        return S._err_response(e)
+    return JSONResponse(s.to_dict())
+
+
+async def fork_conversation(req: StarletteRequest) -> Response:
+    """POST /v1/conversations/{id}/fork {"new_id": "..."}: start a new conversation that carries this one
+    forward as a summary. The old one is left untouched."""
+    router: Router = req.app.state.router
+    t, err = S._resolve_tenant(router, req.app.state.admin_token, req)
+    if err:
+        return err
+    try:
+        new_id = str((await _optional_object(req)).get("new_id") or "") or "c-" + secrets.token_hex(6)
+    except ValueError:
+        return _err(400, 'send {"new_id": "optional-id"}')
+    try:
+        s = await run(router.fork_conversation, t.id, req.path_params["id"], new_id)
+    except ErrNotFound:
+        return _err(404, "nothing to carry forward: this conversation has no answered messages")
+    except AirouterError as e:
+        return S._err_response(e)
+    return JSONResponse({"conversation_id": new_id, "summary": s.to_dict()})
 
 
 async def delete_conversation(req: StarletteRequest) -> Response:
@@ -361,7 +434,7 @@ async def list_voices(req: StarletteRequest) -> Response:
         return err
     try:
         vs = await run(router.list_voices, t.id, req.query_params.get("provider", ""), req.query_params.get("search", ""))
-    except (AirouterError, RuntimeError) as e:
+    except AirouterError as e:
         return S._err_response(e)
     return JSONResponse({"voices": [v.to_dict() for v in vs]})
 
@@ -396,7 +469,7 @@ async def clone_voice(req: StarletteRequest) -> Response:
         remove_background_noise=truthy(form.get("remove_background_noise")), labels=labels, samples=samples)
     try:
         v = await run(router.clone_voice, creq)
-    except (AirouterError, RuntimeError) as e:
+    except AirouterError as e:
         return S._err_response(e)
     return JSONResponse(v.to_dict(), status_code=201)
 
@@ -408,7 +481,7 @@ async def delete_voice(req: StarletteRequest) -> Response:
         return err
     try:
         await run(router.delete_voice, t.id, req.path_params["id"])
-    except (AirouterError, RuntimeError) as e:
+    except AirouterError as e:
         return S._err_response(e)
     return JSONResponse({"deleted": True})
 
@@ -424,7 +497,7 @@ async def share_voice(req: StarletteRequest) -> Response:
     vid = req.path_params["id"]
     try:
         await run(router.share_voice, DEFAULT_TENANT_ID, vid, shared)
-    except (AirouterError, RuntimeError) as e:
+    except AirouterError as e:
         return S._err_response(e)
     return JSONResponse({"id": vid, "shared": shared})
 
@@ -460,7 +533,7 @@ async def embeddings(req: StarletteRequest) -> Response:
                         max_wait=max_wait_param(req), conversation_id=hc, no_history=hn)
     try:
         resp = await run(router.embed, ereq)
-    except (AirouterError, RuntimeError) as e:
+    except AirouterError as e:
         return S._err_response(e, oai_shape=True)
     return JSONResponse({
         "object": "list",
@@ -536,6 +609,9 @@ def register(routes: list, admin_only) -> None:
         Route("/v1/conversations", list_conversations, methods=["GET"]),
         Route("/v1/conversations/{id}", get_conversation, methods=["GET"]),
         Route("/v1/conversations/{id}", delete_conversation, methods=["DELETE"]),
+        Route("/v1/conversations/{id}/summary", conversation_summary, methods=["GET"]),
+        Route("/v1/conversations/{id}/summarize", summarize_conversation, methods=["POST"]),
+        Route("/v1/conversations/{id}/fork", fork_conversation, methods=["POST"]),
         Route("/v1/voices", list_voices, methods=["GET"]),
         Route("/v1/voices/clone", clone_voice, methods=["POST"]),
         Route("/v1/voices/{id}", delete_voice, methods=["DELETE"]),
@@ -544,5 +620,3 @@ def register(routes: list, admin_only) -> None:
         Route("/v1/tenants/{id}", admin_only(update_tenant_cap), methods=["PATCH"]),
     ]
 
-
-_ = time

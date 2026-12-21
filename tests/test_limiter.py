@@ -143,7 +143,7 @@ def test_requests_per_minute_limit_keeps_a_ten_percent_safety_margin_then_frees_
     for i in range(9):                                   # 90% of 10: never ride the provider's real limit
         ok, *_ = r._acquire(p, st, NOW + i)
         assert ok, i
-        st.release(10)
+        st.release(NOW + i, 10)
     ok, wait, daily, why = r._acquire(p, st, NOW + 10)
     assert not ok and not daily and "per-minute" in why and 49 <= wait <= 51   # first hit leaves the window at NOW+60
     ok, *_ = r._acquire(p, st, NOW + 61)
@@ -156,7 +156,7 @@ def test_worker_slots_limit_parallel_requests():
     assert r._acquire(p, st, NOW)[0]
     ok, wait, _, why = r._acquire(p, st, NOW)            # the first request is still running
     assert not ok and why == "busy" and wait == 0.25
-    st.release(5)
+    st.release(NOW, 5)
     assert r._acquire(p, st, NOW)[0]
 
 
@@ -164,7 +164,7 @@ def test_daily_request_limit_blocks_until_reset():
     r = new(Options(store=MemoryStore()))
     p, st = cfg(rpd=1, reset_tz="UTC"), L.ProviderState()
     ok, *_ = r._acquire(p, st, NOW); assert ok
-    st.release(5)
+    st.release(NOW, 5)
     ok, wait, daily, why = r._acquire(p, st, NOW + 5)
     assert not ok and daily is True and wait == pytest.approx(L.until_reset(p, NOW + 5), abs=5)
     ok, *_ = r._acquire(p, st, NOW + 86400 + 120)   # the next day

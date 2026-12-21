@@ -1,7 +1,4 @@
-"""CLI commands added in the Go-parity release: ``history`` and ``voice``, plus shared helpers.
-
-Python port of ``pkg/clicmd/{history,voice}.go`` and the history helpers in ``helpers.go``.
-"""
+"""The ``history`` and ``voice`` commands, plus helpers shared with the other commands."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +7,6 @@ import os
 import re
 import time
 from datetime import datetime, timezone
-from typing import Optional
 
 from .router_history import HistoryOptions
 from .types import (
@@ -58,8 +54,8 @@ def parse_duration(s: str) -> float:
 
 
 def norm_bool_flags(args: list[str], names: list[str]) -> list[str]:
-    """Allow Go-style ``-pool-only=false`` / ``-history=true``: rewrite to ``-no-pool-only`` / ``-pool-only``.
-    (A bare ``-flag`` never swallows the next argument, like Go's flag package.)"""
+    """Accept ``-pool-only=false`` / ``-history=true``: rewrite to ``-no-pool-only`` / ``-pool-only``.
+    (A bare ``-flag`` never swallows the next argument.)"""
     out: list[str] = []
     for a in args:
         done = False
@@ -89,7 +85,7 @@ def parse_date_ns(v: str) -> int:
         except ValueError:
             continue
         if d.tzinfo is None:
-            d = d.astimezone() if False else d.replace(tzinfo=timezone.utc)
+            d = d.replace(tzinfo=timezone.utc)
         return int(d.timestamp()) * 1_000_000_000
     raise ValueError(f"{v!r} is not a date: use 2026-11-20")
 
@@ -261,5 +257,3 @@ def cmd_voice(args: list[str], open_router, print_error) -> None:
         print_error(e)
         raise SystemExit(1) from e
 
-
-_: Optional[int] = None

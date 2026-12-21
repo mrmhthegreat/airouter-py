@@ -1,6 +1,4 @@
 """Embeddings: texts to vectors through an OpenAI-compatible ``/embeddings`` endpoint.
-
-Python port of ``pkg/router/embed.go``.
 """
 from __future__ import annotations
 
@@ -9,7 +7,7 @@ from typing import TYPE_CHECKING, Optional
 
 import requests
 
-from .limiter import BadResponseError, day_of
+from .limiter import BadResponseError
 from .ratelimit import parse_retry_after
 from .types import (
     CATEGORY_EMBED,
@@ -18,7 +16,9 @@ from .types import (
     BadRequestError,
     EmbedRequest,
     EmbedResponse,
+    ErrNoProviders,
     ErrTenantDisabled,
+    ErrTimeout,
     ErrUnknownTenant,
     ExhaustedError,
     HTTPError,
@@ -142,7 +142,7 @@ def embed(r: "Router", req: EmbedRequest) -> EmbedResponse:
             assert cap_err is not None
             raise cap_err
     if not cands:
-        raise RuntimeError('airouter: no embedding providers configured (add a provider with category "embed")')
+        raise ErrNoProviders('no embedding providers configured (add a provider with category "embed")')
 
     attempts: list[Attempt] = []
     failed: set[int] = set()
@@ -183,21 +183,18 @@ def embed(r: "Router", req: EmbedRequest) -> EmbedResponse:
                 check_embed_dims(vecs, req.dimensions)
             except BadResponseError as e:
                 err = e
-        picked.state.release(tokens)
+        picked.state.release(now, tokens)
         if hdr:
             from .limiter import observe_rate_headers
             observe_rate_headers(headers=hdr, base_url=picked.cfg.base_url, state=picked.state, cfg=picked.cfg,
                                  now=r.now(), store=r.store, logf=r.logf)
-        try:
-            r.store.add_usage(req.tenant_id, picked.cfg.id, day_of(picked.cfg, now), 1, tokens, 0 if err is None else 1)
-        except Exception:  # noqa: BLE001
-            pass
+        r._book_usage(tenant, picked.cfg, now, tokens, err is not None)
         if err is None:
             return EmbedResponse(vectors=vecs, dimensions=len(vecs[0]), tokens=tokens, provider=picked.cfg.name,
                                  model=picked.cfg.model, own=bool(picked.cfg.tenant_id),
                                  latency_ms=int((r.now() - start) * 1000), attempts=attempts)
         if now > hard_deadline:
-            raise TimeoutError("airouter: request timed out")
+            raise ErrTimeout()
         r._record_failure(picked, err, now, attempts, failed)
 
 

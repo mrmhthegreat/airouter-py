@@ -1,7 +1,6 @@
 """The core router.
 
-Python port of ``pkg/router/router.go`` and ``pkg/router/client.go``. The
-router takes a :class:`~airouter.types.Request`, picks the best available
+The router takes a :class:`~airouter.types.Request`, picks the best available
 provider, sends the prompt, fails over automatically on errors or limits,
 and returns the :class:`~airouter.types.Response`. Provider selection
 respects per-provider per-model RPM/RPD/TPM limits, per-provider timezone
@@ -10,7 +9,9 @@ are persisted to the store so they survive restarts.
 """
 from __future__ import annotations
 
+import dataclasses
 import json as _json
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -85,10 +86,6 @@ class Options:
     history: HistoryOptions = field(default_factory=HistoryOptions)
 
 
-# We can't use a dataclass default for `now` because time.time is callable.
-# Provide a normal default in __post_init__ instead.
-
-
 # ---------------------------------------------------------------------------
 # Candidate
 # ---------------------------------------------------------------------------
@@ -151,7 +148,7 @@ class Router:
             self.tpolicy.max_providers = 100
         self.ollama_url = o.ollama_url
         if not self.ollama_url:
-            self.ollama_url = __import__("os").environ.get("OLLAMA_HOST", "")
+            self.ollama_url = os.environ.get("OLLAMA_HOST", "")
         if not self.ollama_url:
             self.ollama_url = _preset.DEFINITIONS["ollama"].base_url
         if "://" not in self.ollama_url:
@@ -231,8 +228,7 @@ class Router:
         import datetime as _dt
         loc = loc_for(tenant.tz)
         now = _dt.datetime.fromtimestamp(start, loc)
-        day = now.strftime("%Y-%m-%d")
-        used = (self.store.tenant_pool_day_usage if tenant.pool_only_cap else self.store.tenant_day_usage)(tenant.id, day)
+        used = self._cap_used(tenant.id, now.strftime("%Y-%m-%d"), tenant.pool_only_cap)
         if used < tenant.daily_request_limit:
             return False, None
         next_midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + _dt.timedelta(days=1)
@@ -240,6 +236,30 @@ class Router:
         if not tenant.pool_only_cap:
             raise err
         return True, err
+
+    # Requests toward the cap are counted per day of the TENANT, in rows of their own. The normal usage
+    # rows cannot be used for this: they are kept per day of the PROVIDER, and the two dates differ for up
+    # to a day (a provider that resets at Pacific midnight is on yesterday's date for hours after the
+    # tenant's midnight). Tenant ids start with a letter or digit, so these names cannot clash with one.
+    _CAP_ALL = "_cap:"    # every attempt
+    _CAP_POOL = "_pool:"  # answered by the shared pool
+
+    def _cap_used(self, tenant_id: str, day: str, pool_only: bool) -> int:
+        """How many requests counted toward the cap on a day of the tenant."""
+        return self.store.tenant_day_usage((self._CAP_POOL if pool_only else self._CAP_ALL) + tenant_id, day)
+
+    def _book_usage(self, tenant: Tenant, p: ProviderConfig, now: float, tokens: int, failed: bool) -> None:
+        """Record one upstream attempt: for the provider's quota, the usage report and the tenant's cap."""
+        import datetime as _dt
+        errs = 1 if failed else 0
+        day = _dt.datetime.fromtimestamp(now, loc_for(tenant.tz)).strftime("%Y-%m-%d")
+        try:
+            self.store.add_usage(tenant.id, p.id, day_of(p, now), 1, tokens, errs)
+            self.store.add_usage(self._CAP_ALL + tenant.id, 0, day, 1, 0, errs)
+            if not p.tenant_id and not failed:
+                self.store.add_usage(self._CAP_POOL + tenant.id, 0, day, 1, 0, 0)
+        except Exception as ex:  # noqa: BLE001
+            self.logf("airouter: saving usage failed: %s", ex)
 
     def _record_failure(self, picked: "Candidate", err: Exception, now: float,
                         attempts: list[Attempt], failed: set[int]) -> tuple[str, int]:
@@ -369,6 +389,17 @@ class Router:
         if not cands:
             raise ErrNoProviders()
 
+        # Streaming: remember whether any text reached the caller. After that, a failing provider
+        # cannot be swapped for another one (the caller holds half an answer).
+        emitted = False
+        on_token = req.on_token
+        if on_token is not None:
+            def _emit(piece: str) -> None:
+                nonlocal emitted
+                emitted = True
+                on_token(piece)
+            req = dataclasses.replace(req, on_token=_emit)
+
         attempts: list[Attempt] = []
         failed: set[int] = set()
         deadline = start + (req.max_wait or self.max_wait)
@@ -431,23 +462,25 @@ class Router:
                         err = BadResponseError("model did not return valid JSON")
                 elif not text.strip():
                     err = BadResponseError("empty response")
-            picked.state.release(tokens if err is None else 0)
+            used_tokens = tokens if err is None else 0
+            picked.state.release(now, used_tokens)
             observe_rate_headers(
                 headers=hdr, base_url=picked.cfg.base_url, state=picked.state,
                 cfg=picked.cfg, now=now, store=self.store, logf=self.logf,
             )
-            errs = 1 if err is not None else 0
-            try:
-                self.store.add_usage(req.tenant_id, picked.cfg.id, day_of(picked.cfg, now), 1, tokens if err is None else 0, errs)
-            except Exception:
-                pass
+            self._book_usage(tenant, picked.cfg, now, used_tokens, err is not None)
             if err is None:
                 picked.state.mark_success()
+                if req.on_token is not None and not emitted:  # a path that cannot stream (e.g. native file input)
+                    req.on_token(out.text)
                 out.latency_ms = int((self.now() - start) * 1000)
                 out.attempts = attempts
                 return out
             if now > request_deadline:
                 raise ErrTimeout()
+            if emitted:
+                attempts.append(Attempt(provider=picked.cfg.name, error=str(err), kind="stream"))
+                raise AllFailedError(attempts, f"{picked.cfg.name} stopped in the middle of the answer: {err}") from err
             if aset.has() and _caps_mod.attachment_refusal(err):
                 # The model cannot take a kind of file we sent it natively. Remember that for a few
                 # hours and try the next model; this is not an outage, so the provider is not punished.
@@ -459,17 +492,7 @@ class Router:
                                             kind=_caps_mod.KIND_UNSUPPORTED_INPUT))
                     failed.add(picked.cfg.id)
                     continue
-            kind, status = classify_failure(
-                err=err, cfg=picked.cfg, state=picked.state, now=now, logf=self.logf
-            )
-            # Persist long pauses so other processes / restarts respect them.
-            if picked.state.dead_until > now:
-                try:
-                    self.store.set_pause(picked.cfg.id, picked.state.dead_until, picked.state.dead_reason)
-                except Exception:
-                    pass
-            attempts.append(Attempt(provider=picked.cfg.name, error=str(err), status=status, kind=kind))
-            failed.add(picked.cfg.id)
+            self._record_failure(picked, err, now, attempts, failed)
 
     # ---- speak -----------------------------------------------------------
     def speak(self, req) -> "Any":
@@ -532,6 +555,21 @@ class Router:
     def conversation(self, tenant_id: str, id: str):
         return _hist.conversation(self, tenant_id, id)
 
+    def conversation_summary(self, tenant_id: str, id: str):
+        """The saved summary of a conversation, or None."""
+        from .router_context import conversation_summary as _cs
+        return _cs(self, tenant_id, id)
+
+    def summarize_conversation(self, tenant_id: str, id: str, keep: int = 0):
+        """Summarize a conversation now, keeping the last ``keep`` turns out of the summary."""
+        from .router_context import summarize_conversation as _sc
+        return _sc(self, tenant_id, id, keep)
+
+    def fork_conversation(self, tenant_id: str, from_id: str, new_id: str):
+        """Start a new conversation that carries the old one forward as a summary."""
+        from .router_context import fork_conversation as _fc
+        return _fc(self, tenant_id, from_id, new_id)
+
     def purge_history(self, older_than: float) -> int:
         return _hist.purge_history(self, older_than)
 
@@ -582,6 +620,20 @@ class Router:
     def set_provider_key(self, id: int, key: str) -> None:
         from .router_admin import set_provider_key as _sk
         return _sk(self, id, key)
+
+    def add_shared_catalog(self, preset_name: str, api_key: str, models: Optional[list[str]] = None):
+        """Add catalog models of one preset to the shared pool with a pasted key. ``(added, skipped)``."""
+        from .router_admin import add_shared_catalog as _as
+        return _as(self, preset_name, api_key, models or [])
+
+    def update_provider_limits(self, id: int, l: "TenantLimits") -> None:
+        """Change limits, workers and priority of any provider (operator side)."""
+        from .router_admin import update_provider_limits as _up
+        return _up(self, id, l)
+
+    def allows_custom_base_url(self) -> bool:
+        """Whether tenants may add models with any base URL."""
+        return self.tpolicy.allow_custom_base_url
 
     def bootstrap_providers(self, overwrite: bool = False, only_preset: str = "",
                             categories: Optional[list[str]] = None) -> tuple[list[str], list[str]]:
