@@ -1,8 +1,8 @@
 # airouter-py server image.
 #   docker build -t airouter-py .
 #   docker run -p 8080:8080 -v "$(pwd)/data:/data" -e AIROUTER_SECRET="$(openssl rand -hex 32)" airouter-py
-# poppler-utils lets PDFs be read as text; ffmpeg lets audio be converted to mp3/opus.
-# Delete either line below for a smaller image: airouter then answers with a clear message instead.
+# poppler-utils reads unusual PDFs better than the bundled reader; ffmpeg converts audio to mp3/opus.
+# Both are optional: remove them below for a smaller image. Add tesseract-ocr to read scanned PDFs.
 FROM python:3.12-slim AS build
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./

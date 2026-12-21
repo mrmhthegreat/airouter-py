@@ -13,6 +13,7 @@ services:
       AIROUTER_CORS: ${AIROUTER_CORS:-}                   # allowed browser origins
       AIROUTER_HISTORY: ${AIROUTER_HISTORY:-on}           # off = do not save requests and answers
       AIROUTER_HISTORY_RETENTION: ${AIROUTER_HISTORY_RETENTION:-}   # e.g. 90d
+      AIROUTER_RAG: ${AIROUTER_RAG:-on}                   # off = no knowledge bases
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     restart: unless-stopped

@@ -1,16 +1,10 @@
 name: deploy-docs
 
-# Deploys the static HTML API reference (docs/index.html) to GitHub Pages
-# automatically on every push to main.
-#
-# One-time setup (do this on GitHub):
-#   1. Go to your repo → Settings → Pages
-#   2. Under "Build and deployment", set Source = "GitHub Actions"
-#   (That's it — this workflow handles the rest.)
-
+# Publishes the docs/ folder as a website (GitHub Pages).
 on:
   push:
     branches: [main]
+    paths: ["docs/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -30,12 +24,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-      - name: Upload docs/ as Pages artifact
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: docs
-      - name: Deploy to GitHub Pages
-        id: deployment
+      - id: deployment
         uses: actions/deploy-pages@v4

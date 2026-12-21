@@ -24,7 +24,7 @@ jobs:
           cache: pip
       - run: pip install -e ".[server,dev]"
       - name: Ruff
-        run: ruff check airouter tests
+        run: ruff check airouter tests examples
       - name: docs/index.html and openapi.json are up to date
         run: |
           python docs/tools/build_docs.py
@@ -44,6 +44,11 @@ jobs:
           import importlib.resources as r
           assert r.files("airouter").joinpath("web/index.html").is_file(), "web UI missing from the wheel"
           assert r.files("airouter").joinpath("py.typed").is_file(), "py.typed missing from the wheel"
+          import airouter
+          from airouter import rag
+          svc = rag.new(airouter.new_client(airouter.MemoryStore()))
+          svc.create_kb("default", "Docs")
+          assert svc.ingest("default", "docs", "a.md", b"ERR-4021: open the rear door.").chunks == 1
           from airouter.server import new_handler
           PY
 
@@ -66,8 +71,9 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[server,pdf,dev]"
+          pip install -e ".[server,dev]"
           npm install --prefix tests/ui --no-audit --no-fund   # jsdom, for the web UI smoke test
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Tests with coverage
         run: pytest --cov --cov-report=term --cov-report=xml
       - name: Script-style smoke tests

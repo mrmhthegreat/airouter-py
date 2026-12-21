@@ -2,7 +2,7 @@ blank_issues_enabled: false
 contact_links:
   - name: Question / help
     url: https://github.com/mrmhthegreat/airouter-py/discussions
-    about: Ask usage questions in Discussions (enable Discussions in the repo settings).
+    about: Ask usage questions in Discussions.
   - name: Security vulnerability
     url: https://github.com/mrmhthegreat/airouter-py/security/advisories/new
     about: Report security issues privately. Do not open a public issue.
