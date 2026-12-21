@@ -1,9 +1,14 @@
 """Example: speak (text → audio) and transcribe (audio → text).
 
-Mirrors ``examples/python/speak.py`` and ``examples/python/transcribe.py``.
+Usage::
+
+    export GEMINI_API_KEY=...  GROQ_API_KEY=...
+    python examples/audio.py speak out.wav "Hello world"
+    python examples/audio.py transcribe recording.mp3
 """
 from __future__ import annotations
 
+import os
 import sys
 
 import airouter
@@ -15,12 +20,12 @@ def speak(out_file: str, text: str) -> int:
     # GROQ_API_KEY for Groq Orpheus.
     c.add_free_pool(
         {
-            "GROQ_API_KEY": __import__("os").environ.get("GROQ_API_KEY", ""),
-            "GEMINI_API_KEY": __import__("os").environ.get("GEMINI_API_KEY", ""),
+            "GROQ_API_KEY": os.environ.get("GROQ_API_KEY", ""),
+            "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY", ""),
         },
         categories=["text", "tts"],
     )
-    resp = c.speak(airouter.SpeakRequest(text=text, voice="Kore", format="wav"))
+    resp = c.speak(airouter.SpeakRequest(text=text, format="wav"))
     with open(out_file, "wb") as f:
         f.write(resp.audio)
     print(f"wrote {len(resp.audio)} bytes ({resp.content_type}) to {out_file} via {resp.provider}/{resp.model}", file=sys.stderr)
@@ -32,7 +37,7 @@ def transcribe(path: str) -> int:
     c = airouter.open(airouter.Options())
     c.add_free_pool(
         {
-            "GROQ_API_KEY": __import__("os").environ.get("GROQ_API_KEY", ""),
+            "GROQ_API_KEY": os.environ.get("GROQ_API_KEY", ""),
         },
         categories=["text", "stt"],
     )

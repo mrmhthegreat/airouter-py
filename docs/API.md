@@ -18,6 +18,7 @@ Base URL in all examples: `http://localhost:8080`. Machine-readable spec: [`open
 - [Native API](#native-api): `/v1/generate`, `/v1/speak`, `/v1/transcribe`, `/v1/usage`, `/v1/overview`, `/v1/whoami`
 - [Attachments](#attachments-images-pdfs-audio-documents): send files with a chat request
 - [History](#history-saved-requests-and-responses): saved prompts, answers, models and conversations
+- Knowledge bases (RAG): upload documents, search them, get cited answers. Full guide: [RAG.md](RAG.md)
 - [Voices (ElevenLabs)](#voices-elevenlabs): list, clone, delete, per-request voice settings
 - [OpenAI-compatible API](#openai-compatible-api)
 - [Me: tenant self-service](#me-tenant-self-service-v1me)
@@ -96,6 +97,8 @@ Generate text (or JSON). Tries providers in priority order and fails over automa
 | `attach_mode` | `"native"` \| `"text"` | no | `native`: never convert files to text. `text`: read PDFs and documents as text. Empty: automatic. |
 | `conversation_id` | string | no | Groups this request with others in saved history. |
 | `history_turns` | integer | no | Put the last N turns (1 to 50) of `conversation_id` in front of this request as context. |
+| `context_mode` | string | no | `recent` (default) sends the last turns as they were. `summary` sends the last `history_turns` (default 6) word for word plus a saved rolling summary of everything older, so a long chat keeps going. Needs `conversation_id` and history on. |
+| `context_chars` | integer | no | Most characters of earlier conversation to send (default 60000, max 400000; about 4 characters per token). `airouter.context` in the answer says what was sent (`turns_sent`, `turns_summarized`, `chars_used`, `limit`, `new_summary`, `warning`). |
 | `no_history` | boolean | no | Do not save this request. |
 | `metadata` | object | no | Up to 20 short string pairs saved with the history entry. |
 | `strategy` | `"priority"` \| `"spread"` | no | `priority` (default) tries the lowest priority number first. `spread` balances load. |
@@ -204,7 +207,7 @@ curl -s http://localhost:8080/v1/speak -H "Authorization: Bearer air_..." \
 
 ## POST `/v1/transcribe` (speech to text)
 
-**Auth:** tenant key. **Content type:** `multipart/form-data`. **Max upload:** 32 MB. Only STT-category providers are used.
+**Auth:** tenant key. **Content type:** `multipart/form-data`. **Max upload:** 32 MB (a larger file answers `413`). Only STT-category providers are used.
 
 ### Form fields
 
@@ -529,7 +532,7 @@ curl -s http://localhost:8080/v1/embeddings -H "Authorization: Bearer air_..." \
   "airouter": { "provider": "gemini-gemini-embedding-001", "dimensions": 768, "own": false, "latency_ms": 310, "attempts": [] } }
 ```
 
-**For vector search:** vectors from different models, or of different sizes, cannot be compared, and failover can switch models. Pin one model (`model`), set `dimensions`, and store `model` and `airouter.dimensions` next to your index. `gemini-embedding-001` returns **3072** numbers by default, more than many vector indexes accept: ask for 768 or 1536. `usage` is an estimate (about 4 characters per token). In Go: `Router.Embed`, see [EMBEDDING.md](EMBEDDING.md#embeddings-for-vector-search).
+**For vector search:** vectors from different models, or of different sizes, cannot be compared, and failover can switch models. Pin one model (`model`), set `dimensions`, and store `model` and `airouter.dimensions` next to your index. `gemini-embedding-001` returns **3072** numbers by default, more than many vector indexes accept: ask for 768 or 1536. `usage` is an estimate (about 4 characters per token). In Go: `Router.Embed`, see [EMBEDDING.md](EMBEDDINGS.md).
 
 ## POST `/v1/audio/speech`
 
@@ -647,13 +650,15 @@ Presets: `groq`, `gemini`, `gemma`, `gemini-tts`, `elevenlabs`, `openrouter`, `m
 
 - `state`: `ok`, `disabled`, `no api key`, `cooling down`, `daily request limit reached`, `daily audio seconds limit reached`, or `paused: <reason>`.
 - `limits_source`: `reported` (the provider told us its limits) or `config`.
-- `key_source`: `env`, `db`, `none`, `not needed`. `key_hint` is a masked fingerprint like `…a1b2`.
+- `key_source`: `env`, `db`, `none`, `not needed`. `key_hint` is a masked fingerprint like `…a1b2`. With a tenant key, `base_url` and `key_hint` of shared models are left empty.
 
 ### Tenant
 
 `{ id, name, tz, daily_request_limit (0 = unlimited), pool_only_cap, disabled, created_at }`
 
 **`pool_only_cap`**: when `true` the daily cap counts only answers from the **shared pool**. Requests served by the tenant's own keys are free and keep working after the cap is reached. Applies to text, speech and transcription alike. (A model the operator restricted to one tenant with `provider add -tenant` also counts as that tenant's own.) If the tenant's own models are all busy, the request spills into the shared pool and then counts.
+
+The cap follows the tenant's own day (`tz`), not the provider's: it resets at the tenant's midnight even when the provider's quota resets at another time.
 
 ### What happens on a provider failure
 
@@ -668,3 +673,17 @@ Presets: `groq`, `gemini`, `gemma`, `gemini-tts`, `elevenlabs`, `openrouter`, `m
 | 200 but empty / invalid JSON (JSON mode) | Try next provider, no penalty |
 
 Each provider is tried at most once per request. Timeouts: 60s per upstream call, 2 min per request, and up to 20s wait for a briefly-limited provider.
+
+
+## Long conversations: summaries
+
+`GET /v1/conversations/{id}/summary` returns `{"summary": {...}}` (or `null`). `POST /v1/conversations/{id}/summarize`
+with `{"keep": 0}` writes a summary now (`keep` latest turns stay out of it). `POST /v1/conversations/{id}/fork` with
+`{"new_id": "optional"}` starts a new conversation that carries the old one forward as a summary and returns
+`{"conversation_id", "summary"}`; the old conversation is left as it is. All three act for the caller's tenant only.
+
+## Admin: shared models
+
+`POST /v1/providers/catalog` (admin token) `{"preset":"groq","api_key":"...","models":["openai/gpt-oss-20b"]}` adds catalog models to the
+shared pool with a pasted key (no environment variable needed). `POST /v1/providers/{id}/limits` takes
+`{"rpm":30,"rpd":1000,"tpm":0,"workers":2,"priority":10}`. `POST /v1/providers` may omit `name` (it becomes `<preset>-<model>`).

@@ -95,6 +95,6 @@ entries, next_cursor = c.list_history(airouter.HistoryQuery(tenant_id="shop42", 
 
 ## Notes
 
-- Several processes sharing one database file work (see [EMBEDDING.md](EMBEDDING.md)); each writes its own entries.
+- Several processes sharing one database file work (see [EMBEDDING.md](EMBEDDED_USAGE.md)); each writes its own entries.
 - A busy server writes one row per request. Set a retention.
 - The `history` table is created automatically, and databases from older versions are upgraded when opened.

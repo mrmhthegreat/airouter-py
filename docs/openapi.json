@@ -4,9 +4,14 @@
   "title": "airouter API",
   "version": "1.6",
   "description": "airouter routes your prompt across many free-tier AI providers (Groq, Gemini, Gemma,\nOpenRouter, Z.AI, Mistral, SambaNova, Ollama, any OpenAI-compatible URL) and\nautomatically fails over when one hits a limit.\n\n**Authentication**\n- Tenant endpoints: `Authorization: Bearer air_...` (or header `X-API-Key: air_...`).\n- Admin endpoints: `Authorization: Bearer <AIROUTER_ADMIN_TOKEN>`.\n- The admin token also works on tenant endpoints; add `X-Tenant-ID: acme` (or `?tenant=acme`) to act as that tenant.\n\n**Two API styles on one server**\n- *Native* (`/v1/generate`, `/v1/speak`, `/v1/transcribe`) returns richer data (attempts, latency).\n- *OpenAI-compatible* (`/v1/chat/completions`, `/v1/models`, `/v1/audio/*`) works with any OpenAI SDK.\n",
+  "contact": {
+   "name": "Hassaan Ahmad",
+   "url": "https://github.com/mrmhthegreat/airouter-py",
+   "email": "mrmhthegreat@gmail.com"
+  },
   "license": {
    "name": "MIT",
-   "url": "https://github.com/mrmhthegreat/airouter/blob/main/LICENSE"
+   "url": "https://github.com/mrmhthegreat/airouter-py/blob/main/LICENSE"
   }
  },
  "servers": [
@@ -35,6 +40,10 @@
   {
    "name": "Voices",
    "description": "ElevenLabs voices: list, clone from recordings, delete. Needs an ElevenLabs provider (`provider add -preset elevenlabs`). A tenant never sees, uses or deletes another tenant's clone."
+  },
+  {
+   "name": "Knowledge bases",
+   "description": "Your own documents, searched by meaning and by words, with answers that cite them. A tenant sees only its own. Without an embedding provider they are searched by words only."
   },
   {
    "name": "History",
@@ -1606,8 +1615,8 @@
     "tags": [
      "Admin"
     ],
-    "summary": "enable | disable | reset | key",
-    "description": "- `enable` -> `{\"id\":3,\"disabled\":false}`\n- `disable` -> `{\"id\":3,\"disabled\":true}`\n- `reset` (lift a pause) -> `{\"id\":3,\"paused\":false}`\n- `key` with body `{\"api_key\":\"...\"}` -> `{\"id\":3,\"key_stored\":true}`\n\n- `caps`: body `{\"caps\":[\"vision\",\"pdf\"]}` sets what the model takes besides text (`[]` = text only, `{\"auto\":true}` = back to automatic)\n- `discover`: asks the provider what the model can take (Ollama and OpenRouter can answer). A manual setting is kept unless `?force=1`.",
+    "summary": "enable | disable | reset | key | caps | discover | limits",
+    "description": "- `enable` -> `{\"id\":3,\"disabled\":false}`\n- `disable` -> `{\"id\":3,\"disabled\":true}`\n- `reset` (lift a pause) -> `{\"id\":3,\"paused\":false}`\n- `key` with body `{\"api_key\":\"...\"}` -> `{\"id\":3,\"key_stored\":true}`\n\n- `caps`: body `{\"caps\":[\"vision\",\"pdf\"]}` sets what the model takes besides text (`[]` = text only, `{\"auto\":true}` = back to automatic)\n- `discover`: asks the provider what the model can take (Ollama and OpenRouter can answer). A manual setting is kept unless `?force=1`.\n- `limits`: body `{\"rpm\":30,\"rpd\":1000,\"tpm\":6000,\"workers\":2,\"priority\":10}`; what you leave out stays as it is.",
     "security": [
      {
       "adminAuth": []
@@ -1629,7 +1638,8 @@
         "reset",
         "key",
         "caps",
-        "discover"
+        "discover",
+        "limits"
        ]
       }
      }
@@ -1651,6 +1661,21 @@
          },
          "auto": {
           "type": "boolean"
+         },
+         "rpm": {
+          "type": "integer"
+         },
+         "rpd": {
+          "type": "integer"
+         },
+         "tpm": {
+          "type": "integer"
+         },
+         "workers": {
+          "type": "integer"
+         },
+         "priority": {
+          "type": "integer"
          }
         }
        }
@@ -2844,6 +2869,1082 @@
      }
     }
    }
+  },
+  "/v1/knowledge": {
+   "get": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "List knowledge bases",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "knowledge": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/KnowledgeBase"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "503": {
+      "description": "Knowledge bases are switched off (`AIROUTER_RAG=off`), or every provider is busy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "Create a knowledge base",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "name"
+        ],
+        "properties": {
+         "name": {
+          "type": "string",
+          "example": "Office docs"
+         },
+         "id": {
+          "type": "string",
+          "example": "office-docs",
+          "description": "Default: made from the name"
+         },
+         "embed_provider": {
+          "type": "string",
+          "description": "Use this embedding provider (by name). Default: the first one that is set up."
+         },
+         "chunk_tokens": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 1000,
+          "description": "Size of a chunk (default 400)"
+         },
+         "local_vectors": {
+          "type": "boolean",
+          "description": "Keep the vectors in the database even when Qdrant is set up"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/KnowledgeBase"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "409": {
+      "description": "The id is taken",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Knowledge bases are switched off (`AIROUTER_RAG=off`), or every provider is busy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/knowledge/{kb}": {
+   "get": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "One knowledge base",
+    "parameters": [
+     {
+      "name": "kb",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Id of the knowledge base"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/KnowledgeBase"
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "503": {
+      "description": "Knowledge bases are switched off (`AIROUTER_RAG=off`), or every provider is busy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "Delete a knowledge base with everything in it",
+    "parameters": [
+     {
+      "name": "kb",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Id of the knowledge base"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "deleted": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "503": {
+      "description": "Knowledge bases are switched off (`AIROUTER_RAG=off`), or every provider is busy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/knowledge/{kb}/documents": {
+   "get": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "List the documents",
+    "parameters": [
+     {
+      "name": "kb",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Id of the knowledge base"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "documents": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/KnowledgeDocument"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "503": {
+      "description": "Knowledge bases are switched off (`AIROUTER_RAG=off`), or every provider is busy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "Add files, text or web pages",
+    "description": "A file with the same name and new content replaces the old one.",
+    "parameters": [
+     {
+      "name": "kb",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Id of the knowledge base"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "files"
+        ],
+        "properties": {
+         "files": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "format": "binary"
+          },
+          "description": "PDF, Word (.docx), HTML, Markdown or text; up to 20 MB each"
+         },
+         "meta": {
+          "type": "string",
+          "description": "Labels as JSON: `{\"department\":\"hr\"}`"
+         },
+         "ocr": {
+          "type": "string",
+          "enum": [
+           "tesseract",
+           "vision",
+           "off"
+          ],
+          "description": "Scanned PDF pages"
+         },
+         "ocr_language": {
+          "type": "string",
+          "example": "eng"
+         },
+         "ocr_provider": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "description": "Send `name` and `text`, or `url`, or `urls`",
+        "properties": {
+         "name": {
+          "type": "string",
+          "example": "notes.md"
+         },
+         "text": {
+          "type": "string"
+         },
+         "url": {
+          "type": "string",
+          "example": "https://example.com/help"
+         },
+         "urls": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "meta": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string"
+          },
+          "description": "Your labels"
+         },
+         "ocr": {
+          "type": "string"
+         },
+         "ocr_language": {
+          "type": "string"
+         },
+         "ocr_provider": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "At least one was added",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "added": {
+           "type": "integer"
+          },
+          "failed": {
+           "type": "integer"
+          },
+          "results": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "file": {
+              "type": "string"
+             },
+             "document": {
+              "$ref": "#/components/schemas/KnowledgeDocument"
+             },
+             "chunks": {
+              "type": "integer"
+             },
+             "tokens": {
+              "type": "integer"
+             },
+             "skipped": {
+              "type": "boolean",
+              "description": "The same content is already there"
+             },
+             "replaced": {
+              "type": "boolean",
+              "description": "An older file with this name was replaced"
+             },
+             "note": {
+              "type": "string"
+             },
+             "error": {
+              "type": "string",
+              "description": "Why this file was not added"
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "403": {
+      "description": "Adding pages by address is switched off",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "description": "The embedding model changed; run reindex",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "413": {
+      "description": "Too big",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "415": {
+      "description": "File type not supported",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Knowledge bases are switched off (`AIROUTER_RAG=off`), or every provider is busy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/knowledge/{kb}/documents/{doc}": {
+   "delete": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "Remove one document",
+    "parameters": [
+     {
+      "name": "kb",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Id of the knowledge base"
+     },
+     {
+      "name": "doc",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Id of the document"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "deleted": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "503": {
+      "description": "Knowledge bases are switched off (`AIROUTER_RAG=off`), or every provider is busy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/knowledge/{kb}/reindex": {
+   "post": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "Embed everything again",
+    "description": "Moves to another embedding model, or adds search by meaning to a knowledge base that was started without an embedding provider.",
+    "parameters": [
+     {
+      "name": "kb",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Id of the knowledge base"
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "embed_provider": {
+          "type": "string",
+          "description": "Move to this embedding provider"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/KnowledgeBase"
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "503": {
+      "description": "Knowledge bases are switched off (`AIROUTER_RAG=off`), or every provider is busy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/knowledge/{kb}/search": {
+   "post": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "Search without asking a model",
+    "parameters": [
+     {
+      "name": "kb",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Id of the knowledge base"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "query"
+        ],
+        "properties": {
+         "query": {
+          "type": "string",
+          "example": "ERR-4021"
+         },
+         "k": {
+          "type": "integer",
+          "description": "Results (default 6, at most 30)"
+         },
+         "mode": {
+          "type": "string",
+          "enum": [
+           "hybrid",
+           "vector",
+           "keyword"
+          ],
+          "default": "hybrid"
+         },
+         "min_score": {
+          "type": "number"
+         },
+         "filter": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string"
+          },
+          "description": "Only files that have all of these labels"
+         },
+         "rerank": {
+          "type": "boolean"
+         },
+         "rerank_provider": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "hits": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/KnowledgeHit"
+           }
+          },
+          "mode": {
+           "type": "string"
+          },
+          "degraded": {
+           "type": "string"
+          },
+          "chunks_searched": {
+           "type": "integer"
+          },
+          "embed_model": {
+           "type": "string"
+          },
+          "reranked": {
+           "type": "boolean"
+          },
+          "rerank_note": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "503": {
+      "description": "Knowledge bases are switched off (`AIROUTER_RAG=off`), or every provider is busy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/rag/query": {
+   "post": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "Ask a question, get an answer with its sources",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RagQuery"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The answer. With `stream: true`, server-sent events.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RagAnswer"
+        }
+       },
+       "text/event-stream": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "429": {
+      "$ref": "#/components/responses/TenantLimit"
+     },
+     "502": {
+      "$ref": "#/components/responses/UpstreamFailed"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProvidersBusy"
+     }
+    }
+   }
+  },
+  "/v1/rag/voice": {
+   "post": {
+    "tags": [
+     "Knowledge bases"
+    ],
+    "summary": "Ask by voice",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "audio",
+         "kb"
+        ],
+        "properties": {
+         "audio": {
+          "type": "string",
+          "format": "binary"
+         },
+         "kb": {
+          "type": "string"
+         },
+         "voice": {
+          "type": "string"
+         },
+         "format": {
+          "type": "string"
+         },
+         "language": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "allOf": [
+          {
+           "$ref": "#/components/schemas/RagAnswer"
+          },
+          {
+           "type": "object",
+           "properties": {
+            "question": {
+             "type": "string",
+             "description": "What was heard"
+            },
+            "audio_base64": {
+             "type": "string"
+            },
+            "audio_content_type": {
+             "type": "string"
+            },
+            "speech_error": {
+             "type": "string",
+             "description": "The answer could not be spoken; the text is still there"
+            }
+           }
+          }
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProvidersBusy"
+     }
+    }
+   }
+  },
+  "/v1/conversations/{id}/summary": {
+   "get": {
+    "tags": [
+     "History"
+    ],
+    "summary": "The saved summary of a conversation",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Conversation id"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "`summary` is null when there is none yet",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "conversation_id": {
+           "type": "string"
+          },
+          "summary": {
+           "$ref": "#/components/schemas/ContextSummary"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     }
+    }
+   }
+  },
+  "/v1/conversations/{id}/summarize": {
+   "post": {
+    "tags": [
+     "History"
+    ],
+    "summary": "Summarize a conversation now",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Conversation id"
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "keep": {
+          "type": "integer",
+          "default": 0,
+          "description": "Latest turns to leave out of the summary"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ContextSummary"
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProvidersBusy"
+     }
+    }
+   }
+  },
+  "/v1/conversations/{id}/fork": {
+   "post": {
+    "tags": [
+     "History"
+    ],
+    "summary": "Continue in a new conversation that starts from a summary",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Conversation id"
+     }
+    ],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "new_id": {
+          "type": "string",
+          "description": "Default: a new random id"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "conversation_id": {
+           "type": "string",
+           "description": "Id of the new conversation"
+          },
+          "summary": {
+           "$ref": "#/components/schemas/ContextSummary"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "503": {
+      "$ref": "#/components/responses/ProvidersBusy"
+     }
+    }
+   }
+  },
+  "/v1/providers/catalog": {
+   "post": {
+    "tags": [
+     "Admin"
+    ],
+    "summary": "Add several models to the shared pool with one key",
+    "security": [
+     {
+      "adminAuth": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "preset",
+         "models"
+        ],
+        "properties": {
+         "preset": {
+          "type": "string",
+          "example": "groq"
+         },
+         "api_key": {
+          "type": "string",
+          "example": "gsk_..."
+         },
+         "models": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "example": "openai/gpt-oss-20b"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AddedSkipped"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     }
+    }
+   }
   }
  },
  "components": {
@@ -3241,6 +4342,19 @@
        "type": "string"
       },
       "description": "Up to 20 short key/value pairs saved with the history entry"
+     },
+     "context_mode": {
+      "type": "string",
+      "enum": [
+       "recent",
+       "summary"
+      ],
+      "description": "Needs `conversation_id`. `recent` (default) sends the last turns. `summary` sends the last `history_turns` turns word for word and a saved summary of everything older."
+     },
+     "context_chars": {
+      "type": "integer",
+      "maximum": 400000,
+      "description": "Most characters of earlier conversation to send (default 60000)"
      }
     }
    },
@@ -4416,6 +5530,372 @@
      },
      "last_model": {
       "type": "string"
+     }
+    }
+   },
+   "ContextSummary": {
+    "type": "object",
+    "description": "A saved summary of earlier turns",
+    "properties": {
+     "tenant_id": {
+      "type": "string"
+     },
+     "conversation_id": {
+      "type": "string"
+     },
+     "summary": {
+      "type": "string"
+     },
+     "covers_until": {
+      "type": "string",
+      "description": "History id of the newest turn it includes"
+     },
+     "turns": {
+      "type": "integer",
+      "description": "Turns it stands for"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "KnowledgeBase": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "example": "office-docs"
+     },
+     "name": {
+      "type": "string",
+      "example": "Office docs"
+     },
+     "embed_provider": {
+      "type": "string",
+      "description": "Set by the first file that is embedded"
+     },
+     "embed_model": {
+      "type": "string"
+     },
+     "dimensions": {
+      "type": "integer"
+     },
+     "chunk_tokens": {
+      "type": "integer"
+     },
+     "documents": {
+      "type": "integer"
+     },
+     "chunks": {
+      "type": "integer"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "vector_backend": {
+      "type": "string",
+      "description": "Empty: in the database. `qdrant`: in Qdrant."
+     },
+     "keyword_only": {
+      "type": "boolean",
+      "description": "Started without an embedding provider: searched by words until `reindex`"
+     }
+    }
+   },
+   "KnowledgeDocument": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "kb": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "example": "manual.pdf"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "pdf",
+       "docx",
+       "html",
+       "markdown",
+       "text"
+      ]
+     },
+     "bytes": {
+      "type": "integer"
+     },
+     "hash": {
+      "type": "string"
+     },
+     "chunks": {
+      "type": "integer"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "meta": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "Your labels"
+     },
+     "source": {
+      "type": "string",
+      "description": "The address, for a page added by address"
+     }
+    }
+   },
+   "KnowledgeHit": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "doc_id": {
+      "type": "string"
+     },
+     "file": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "section": {
+      "type": "string"
+     },
+     "score": {
+      "type": "number",
+      "description": "Rank score; only comparable within one search"
+     },
+     "cosine": {
+      "type": "number",
+      "description": "Similarity in meaning, when vectors were used"
+     },
+     "relevance": {
+      "type": "number",
+      "description": "0 to 10, when `rerank` was used"
+     },
+     "meta": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "Labels of the file"
+     }
+    }
+   },
+   "Citation": {
+    "type": "object",
+    "properties": {
+     "n": {
+      "type": "integer",
+      "description": "The number used in the answer, as `[1]`"
+     },
+     "file": {
+      "type": "string"
+     },
+     "doc_id": {
+      "type": "string"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "section": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "score": {
+      "type": "number"
+     },
+     "cosine": {
+      "type": "number"
+     },
+     "cited": {
+      "type": "boolean",
+      "description": "The answer refers to it"
+     }
+    }
+   },
+   "RagAnswer": {
+    "type": "object",
+    "properties": {
+     "answer": {
+      "type": "string"
+     },
+     "citations": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Citation"
+      }
+     },
+     "grounded": {
+      "type": "boolean",
+      "description": "false: nothing was found and no model was asked"
+     },
+     "verified": {
+      "type": "object",
+      "description": "Only with `verify`",
+      "properties": {
+       "passed": {
+        "type": "boolean"
+       },
+       "reason": {
+        "type": "string"
+       },
+       "unsupported_numbers": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "rejected_answer": {
+      "type": "string",
+      "description": "The text that failed the check"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "hybrid",
+       "vector",
+       "keyword"
+      ],
+      "description": "The search that was used"
+     },
+     "degraded": {
+      "type": "string",
+      "description": "Why only keyword search was used"
+     },
+     "rewritten_query": {
+      "type": "string"
+     },
+     "reranked": {
+      "type": "boolean"
+     },
+     "rerank_note": {
+      "type": "string"
+     },
+     "provider": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "tokens": {
+      "type": "integer"
+     },
+     "latency_ms": {
+      "type": "integer"
+     },
+     "id": {
+      "type": "string",
+      "description": "History entry"
+     }
+    }
+   },
+   "RagQuery": {
+    "type": "object",
+    "required": [
+     "kb",
+     "question"
+    ],
+    "properties": {
+     "kb": {
+      "type": "string",
+      "example": "office-docs"
+     },
+     "question": {
+      "type": "string",
+      "example": "How many days of leave do I get?"
+     },
+     "k": {
+      "type": "integer",
+      "description": "Chunks to use (default 6, at most 30)"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "hybrid",
+       "vector",
+       "keyword"
+      ],
+      "default": "hybrid"
+     },
+     "min_score": {
+      "type": "number",
+      "description": "Drop matches below this similarity"
+     },
+     "filter": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "Only files that have all of these labels"
+     },
+     "rerank": {
+      "type": "boolean",
+      "description": "A chat model orders the matches first (one more model call)"
+     },
+     "rerank_provider": {
+      "type": "string"
+     },
+     "rewrite": {
+      "type": "boolean",
+      "description": "Rewrite a follow-up question so that it stands alone (default true with a conversation)"
+     },
+     "max_context_tokens": {
+      "type": "integer",
+      "default": 3000
+     },
+     "instructions": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "Tone, language, format"
+     },
+     "provider": {
+      "type": "string",
+      "description": "Pin the chat model by provider name"
+     },
+     "max_tokens": {
+      "type": "integer"
+     },
+     "temperature": {
+      "type": "number"
+     },
+     "conversation_id": {
+      "type": "string"
+     },
+     "history_turns": {
+      "type": "integer"
+     },
+     "no_history": {
+      "type": "boolean"
+     },
+     "verify": {
+      "type": "boolean",
+      "description": "Check in code that the answer cites a source and that its numbers are in the sources it cites"
+     },
+     "verify_fallback": {
+      "type": "string",
+      "description": "What to answer when the check fails"
+     },
+     "stream": {
+      "type": "boolean",
+      "description": "Server-sent events: `sources`, `token` (many), then `done` or `error`"
      }
     }
    }

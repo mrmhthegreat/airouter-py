@@ -6,12 +6,12 @@ pipx install "airouter-py[server]"    # or isolated, as a standalone tool
 airouter <command> [flags]
 ```
 
-Optional extras: `[pdf]` reads PDFs as text without poppler (`pypdf`); `ffmpeg` on the PATH enables mp3/opus conversion.
+`ffmpeg` on the PATH enables mp3/opus conversion; `pdftotext` (poppler-utils) reads unusual PDFs better.
 From a checkout: `pip install -e ".[server,dev]"`.
 
 ## Contents
 
-[Global options](#global-options) · [ask](#ask) · [history](#history) · [speak](#speak) · [transcribe](#transcribe) · [voice](#voice) · [serve](#serve) · [bootstrap](#bootstrap) · [provider](#provider) · [tenant](#tenant) · [usage](#usage) · [presets](#presets) · [free-pool](#free-pool) · [ollama](#ollama) · [me](#me) · [Environment variables](#environment-variables) · [Exit codes](#exit-codes)
+[Global options](#global-options) · [ask](#ask) · [history](#history) · [knowledge](#knowledge) · [speak](#speak) · [transcribe](#transcribe) · [voice](#voice) · [serve](#serve) · [bootstrap](#bootstrap) · [provider](#provider) · [tenant](#tenant) · [usage](#usage) · [presets](#presets) · [free-pool](#free-pool) · [ollama](#ollama) · [me](#me) · [Environment variables](#environment-variables) · [Exit codes](#exit-codes)
 
 ## Global options
 
@@ -151,6 +151,30 @@ airouter history show h_18ec41542e902f2014720a53
 airouter history rm -conversation support-42
 ```
 
+## knowledge
+
+Your documents as a searchable knowledge base; models answer from them with citations. Guide: [RAG.md](RAG.md).
+
+```bash
+airouter knowledge create "Office docs"                 # id: office-docs
+airouter knowledge add office-docs manual.pdf faq.md    # PDF, DOCX, HTML, Markdown, text
+airouter knowledge add office-docs https://example.com/help -meta department=hr   # a web page, with a label
+airouter knowledge add office-docs scan.pdf -ocr tesseract                         # read a scanned PDF
+airouter knowledge docs office-docs
+airouter knowledge search office-docs "error ERR-4021"  # the matching chunks
+airouter knowledge ask office-docs "How many days of leave do I get?" [-conversation c1] [-filter department=hr] [-rerank]
+airouter knowledge reindex office-docs -embed-provider gemini-embed   # move to another embedding model, or add one
+airouter knowledge rm office-docs [DOC_ID]              # a document, or the whole knowledge base
+```
+
+Flags: `-tenant ID`, `-k N` (chunks), `-mode hybrid|vector|keyword`, `-provider P` (chat), `-json`,
+`-meta key=value` (add; repeatable), `-filter key=value` (search, ask; repeatable), `-rerank`,
+`-no-rewrite` (ask: do not rewrite follow-ups; with `-conversation` they are rewritten by default),
+`-no-stream` (ask: wait for the whole answer instead of printing it as it is written),
+`-ocr tesseract|vision|off`, `-ocr-lang`, `-local-vectors` (create). `AIROUTER_QDRANT_URL` and
+`AIROUTER_RAG_URLS` apply to the CLI too. Without an embedding provider the files are searched by their words
+([how](RAG.md#no-embedding-provider)).
+
 ## transcribe
 
 Audio file to text. Prints the transcript to stdout.
@@ -183,7 +207,7 @@ airouter serve [flags]
 | Flag | Default | Description |
 |------|---------|-------------|
 | `-addr ADDR` | `:8080` | Listen address. |
-| `-cors ORIGINS` | `$AIROUTER_CORS` (off) | Allowed browser origins, comma-separated, or `*`. Needed when a website (for example GitHub Pages) calls your server. |
+| `-cors ORIGINS` | `$AIROUTER_CORS` (off) | Allowed browser origins, comma-separated, or `*`. Needed when a website calls your server. |
 | `-allow-tenant-urls` | off (`AIROUTER_ALLOW_TENANT_URLS=1`) | Let tenants add models with **any** base URL. Only if you trust all tenants. |
 | `-block-tenant-ollama` | off | Do not let tenants use this server's Ollama. |
 | `-max-tenant-models N` | 100 | Most models one tenant may add. |
@@ -272,7 +296,7 @@ airouter provider add -preset groq -model canopylabs/orpheus-v1-english -categor
 | `provider enable ID` / `disable ID` | Turn on / off. |
 | `provider reset ID` | Lift a pause (after fixing a key or model id). |
 | `provider set-key ID [-key KEY]` | Replace the key (asks on the terminal if `-key` omitted). Lifts any pause. |
-| `provider limits ID [-rpm N] [-rpd N] [-tpm N] [-workers N] [-priority N]` | Change limits of a tenant-owned model. Shared models: use `provider import` or the admin API. |
+| `provider limits ID [-rpm N] [-rpd N] [-tpm N] [-workers N] [-priority N]` | Change limits of a model, shared or tenant-owned. |
 | `provider import [-tenant ID] FILE.json` | Import from a JSON file. |
 | `provider caps ID [vision,pdf\|auto\|none]` | Show or set what a model takes besides text. `auto` goes back to automatic (built-in guess or discovery), `none` = text only. |
 | `provider discover ID` / `discover -all [-force]` | Ask the provider what the model can take (Ollama and OpenRouter can answer). A manual setting is kept unless `-force`. |
@@ -390,6 +414,11 @@ airouter me update -name Alice -tz Asia/Karachi
 | `AIROUTER_HISTORY` | CLI, `serve` | `off` / `0` / `false` turns history saving off (default: on). |
 | `AIROUTER_HISTORY_RETENTION` | CLI, `serve` | Delete saved history older than this, e.g. `90d`, `2w`, `36h`. |
 | `AIROUTER_URL`, `AIROUTER_KEY` | `me` | Server URL and tenant key. |
+| `AIROUTER_QDRANT_URL`, `AIROUTER_QDRANT_API_KEY`, `AIROUTER_QDRANT_PREFIX` | `knowledge`, `serve` | Keep the vectors of new knowledge bases in a Qdrant server. See [RAG.md](RAG.md#a-vector-database-qdrant). |
+| `AIROUTER_ENV_FILE` | all commands | File of `NAME=value` lines to load at start (default: `.env` in the current directory, if it exists). `off` loads none. A named file must exist. Variables already set in the environment are kept; `PATH`, `HOME`, `LD_*` and similar names are ignored. Only the `airouter` command does this, never the Python library. |
+| `AIROUTER_RAG` | `serve` | `off` / `0` / `false` / `no` turns knowledge bases off (default: on). See [RAG.md](RAG.md#switching-it-off). |
+| `AIROUTER_RAG_CACHE_MB` | `knowledge`, `serve` | Memory the knowledge-base search cache may use (default 768). |
+| `AIROUTER_RAG_URLS` | `knowledge`, `serve` | `off` turns off adding web pages by address; `private` also allows addresses inside your network. |
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `OPENROUTER_API_KEY`, `ZAI_API_KEY`, `MISTRAL_API_KEY`, `SAMBANOVA_API_KEY`, `OPENAI_API_KEY`, `HF_TOKEN` | `bootstrap`, providers | Provider keys (optional if stored in the DB). |
 | `OLLAMA_HOST` | Ollama | Ollama endpoint (default `http://localhost:11434`). |
 

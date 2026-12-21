@@ -1,38 +1,19 @@
-# airouter (Python port)
+# airouter-py
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/mrmhthegreat/airouter-py/blob/main/LICENSE)
 [![PyPI version](https://img.shields.io/pypi/v/airouter-py.svg)](https://pypi.org/project/airouter-py/)
 [![CI](https://github.com/mrmhthegreat/airouter-py/actions/workflows/tests.yml/badge.svg)](https://github.com/mrmhthegreat/airouter-py/actions/workflows/tests.yml)
 [![Security](https://github.com/mrmhthegreat/airouter-py/actions/workflows/security.yml/badge.svg)](https://github.com/mrmhthegreat/airouter-py/actions/workflows/security.yml)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://mrmhthegreat.github.io/airouter-py/)
-[![Go original](https://img.shields.io/badge/Go%20original-mrmhthegreat%2Fairouter-00ADD8)](https://github.com/mrmhthegreat/airouter)
 
 > One Python package + CLI that routes your prompt across many free-tier AI
 > providers (Groq, Gemini, Gemma, OpenRouter, Z.AI GLM, Mistral, SambaNova,
 > Ollama, ElevenLabs, any OpenAI-compatible URL) and **auto-switches when one
 > hits its limit**. Supports **text chat with image / PDF / audio / document
-> attachments**, **text-to-speech**, **speech-to-text**, **embeddings**, **saved
-> history and conversations**, and **ElevenLabs voices (incl. cloning)** — the same
+> attachments**, **text-to-speech**, **speech-to-text**, **embeddings**, **knowledge
+> bases (RAG) with cited answers**, **saved history and conversations**, and **ElevenLabs voices (incl. cloning)** — the same
 > failover behaviour for all of them, plus a multi-tenant server with a web admin UI.
-
-This is a faithful Python port of the Go project at
-[github.com/mrmhthegreat/airouter](https://github.com/mrmhthegreat/airouter).
-Every feature of the original is reproduced: per-provider per-model limits,
-timezone-aware daily resets, three flavours of cooldown, SQLite persistence
-with AES-256-GCM-encrypted provider keys, the curated free-pool catalog,
-tenants with hashed API keys, JSON mode, the OpenAI-compatible HTTP API,
-the web UI, the same CLI subcommands.
-
-| | Go | Python (this) |
-|--|----|---------------|
-| HTTP API (48 operations in [`docs/openapi.yaml`](docs/openapi.yaml)) | yes | **same**, a test fails if one is missing |
-| Web admin UI | yes | **the same file** (chat with attachments, History, models and capabilities, usage, admin) |
-| SQLite schema (tables, columns, indexes) | yes | **identical**, verified against the Go schema |
-| CLI commands and flags | yes | **same** (`ask -f`, `history`, `voice`, `tenant cap`, `provider caps` ...) |
-| History, attachments, embeddings, ElevenLabs voices, pool-only caps | yes | yes |
-| Library language | Go | Python 3.10+ |
-| Distribution | single static binary | `pip install airouter-py` / Docker |
 
 `airouter` is for: hobby projects, prototypes, internal tools, hackathons,
 and anyone who wants free LLM access without managing API keys in every
@@ -51,8 +32,8 @@ are consistent across all three.
 ### 1. As a published Python package (embedded library)
 
 ```bash
-pip install airouter-py         # once published; or: pip install -e . from a clone
-pip install airouter-py[server] # adds FastAPI / uvicorn for the HTTP server
+pip install airouter-py            # the library and the `airouter` command
+pip install "airouter-py[server]"  # adds the HTTP server and web UI
 ```
 
 ```python
@@ -69,7 +50,7 @@ print(resp.text, resp.provider, resp.model, resp.tokens, resp.attempts)
 ```
 
 All request types are available: `c.generate()`, `c.speak()` (TTS),
-`c.transcribe()` (STT). See [docs/EMBEDDED_USAGE.md](docs/EMBEDDED_USAGE.md)
+`c.transcribe()` (STT), `c.embed()`. See [docs/EMBEDDED_USAGE.md](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/EMBEDDED_USAGE.md)
 for the full API including multi-turn conversations, custom Stores, and
 typed error handling.
 
@@ -85,7 +66,7 @@ airouter transcribe recording.mp3
 airouter serve -addr :8080      # run the HTTP API + web UI
 ```
 
-Every subcommand documented in [docs/CLI_CHEATSHEET.md](docs/CLI_CHEATSHEET.md).
+Every subcommand is documented in [docs/CLI.md](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/CLI.md).
 
 ### 3. As an HTTP server (standalone or mounted inside your own app)
 
@@ -116,7 +97,7 @@ def summarize(text: str):
     return {"summary": c.chat(f"Summarize in one sentence: {text}")}
 ```
 
-See [examples/mount_in_existing_app.py](examples/mount_in_existing_app.py)
+See [examples/mount_in_existing_app.py](https://github.com/mrmhthegreat/airouter-py/blob/main/examples/mount_in_existing_app.py)
 for a full working example.
 
 ## Features
@@ -127,12 +108,17 @@ for a full working example.
 - **Attachments:** send images, PDFs, audio, text and Word files. Models that can
   take a file natively get it; the rest read PDFs and documents as text. Capabilities
   are set by hand, discovered (Ollama, OpenRouter) or guessed, and a model that
-  refuses a file is skipped for six hours. See [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md).
+  refuses a file is skipped for six hours. See [docs/ATTACHMENTS.md](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/ATTACHMENTS.md).
+- **Knowledge bases (RAG):** add PDFs, Word files, web pages or text, then ask. Answers cite their sources and can be
+  checked in code (`verify`). A chat model is enough: without an embedding provider files are found by their words, and
+  `reindex` adds search by meaning later. See [docs/RAG.md](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/RAG.md).
+- **Long chats:** `context_mode="summary"` keeps the last turns word for word and folds older ones into a saved
+  summary, so a conversation can go on without outgrowing the model.
 - **History and conversations:** every request and answer can be saved, searched,
   replayed as conversation memory (`history_turns`), exported and deleted, with
-  per-tenant isolation, opt-outs and retention. See [docs/HISTORY.md](docs/HISTORY.md).
+  per-tenant isolation, opt-outs and retention. See [docs/HISTORY.md](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/HISTORY.md).
 - **ElevenLabs:** speech, transcription, voices by name, and voice cloning behind a
-  consent gate, with per-tenant voice privacy. See [docs/ELEVENLABS.md](docs/ELEVENLABS.md).
+  consent gate, with per-tenant voice privacy. See [docs/ELEVENLABS.md](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/ELEVENLABS.md).
 - **Pool-only caps:** a tenant's daily cap can count only the shared pool, so its own
   keys keep working after the cap. `tenant_overview()` gives a dashboard in one call.
 - **Per-provider per-model limits** with RPM / RPD / TPM for chat and TTS,
@@ -149,8 +135,8 @@ for a full working example.
 - **JSON mode** that asks the provider for JSON and validates the response,
   failing over if a model returns junk. Models without JSON mode or a system
   role (Gemma) are handled transparently.
-- **Curated free-pool catalog** with three categories: `text` (20 models),
-  `tts` (6 models), `stt` (3 models). One `bootstrap` command seeds whichever
+- **Curated free-pool catalog** with four categories: `text` (20 models),
+  `tts` (6), `stt` (3) and `embed` (1). One `bootstrap` command seeds whichever
   categories you want.
 - **Same shape, three faces:** the CLI, the HTTP server, and the Python
   library all expose the same Request/Response types.
@@ -159,10 +145,10 @@ for a full working example.
 
 ```bash
 pip install "airouter-py[server]"     # the CLI + library; [server] adds `airouter serve`
-# optional: [pdf] reads PDFs as text without poppler; install ffmpeg for mp3/opus conversion
-# from a checkout:  pip install -e ".[server,pdf,dev]"   (or: docker compose up, see Dockerfile)
+# optional: install ffmpeg for mp3/opus conversion, tesseract to read scanned PDFs
+# from a checkout:  pip install -e ".[server,dev]"   (or: docker compose up, see Dockerfile)
 
-export GROQ_API_KEY=gsk_...  GEMINI_API_KEY=...  # set the ones you have
+export GROQ_API_KEY=gsk_...  GEMINI_API_KEY=...  # set the ones you have (or put them in ./.env)
 airouter bootstrap                          # import curated free-pool entries
 airouter provider list                      # live status
 
@@ -170,6 +156,9 @@ airouter ask "Write one sentence about rain"
 airouter ask -f photo.png -f report.pdf "What is in these?"      # attachments
 airouter ask -conversation notes "Remember: my cat is Momo"
 airouter ask -conversation notes -history 5 "What is my cat's name?"   # conversation memory
+airouter knowledge create "Office docs"      # your own documents: id office-docs
+airouter knowledge add office-docs manual.pdf faq.md https://example.com/help
+airouter knowledge ask office-docs "How many days of leave do I get?"
 airouter history list                       # everything you asked, saved locally
 airouter ask -json -system 'Reply as {"emotion":"..."} only.' "I failed my exam today"
 echo "long text..." | airouter ask -envelope # full Response JSON
@@ -229,7 +218,8 @@ airouter serve -addr :8080                 # add -cors https://myapp.com for bro
 
 - **Web UI:** open `http://localhost:8080/`, paste a tenant key (or the admin
   token). Tabs: **Chat** (attach files, see which provider answered and any
-  failovers), **History** (search, resume or delete saved conversations),
+  failovers), **Knowledge** (upload documents, search, ask),
+  **History** (search, resume or delete saved conversations),
   **My models** (own keys, capabilities, Ollama), **Usage** (daily cap and live provider
   status), **Connect your app** (base URL + copy-paste Python/curl snippets),
   **Admin** (tenants, caps, models, bootstrap).
@@ -248,8 +238,7 @@ json, `max_tokens`, `temperature`, and **image / file / audio content parts** as
 `POST /v1/embeddings`, `GET /v1/models`, `POST /v1/audio/speech`,
 `POST /v1/audio/transcriptions`. `model` is `auto` (router chooses and fails
 over) or a provider name / exact model id to pin one. **Not supported yet:**
-tool/function calling (clear `400`), and images given as `http(s)` URLs (airouter never fetches URLs;
-send `data:` URIs). `stream: true` is
+tool/function calling (clear `400`), and images given as `http(s)` URLs (send `data:` URIs). `stream: true` is
 *buffered streaming*: the router needs the whole answer to fail over safely, so
 chunks are sent after it completes.
 
@@ -336,13 +325,14 @@ automatically on first open.
 real model ID, RPM/RPD/TPM from the provider's console, and a `VerifiedOn`
 date. Limits move — re-check before relying on them.
 
-Three categories are supported:
+Four categories are supported:
 
 | Category | What it is                                                | Routed?                              |
 | -------- | --------------------------------------------------------- | ------------------------------------ |
 | `text`   | Chat, OpenAI-compatible `/chat/completions`               | Yes — `r.generate` / `airouter ask` / `POST /v1/generate` |
 | `tts`    | Text-to-speech                                            | Yes — `r.speak` / `airouter speak` / `POST /v1/speak`     |
 | `stt`    | Speech-to-text                                            | Yes — `r.transcribe` / `airouter transcribe` / `POST /v1/transcribe` |
+| `embed`  | Text embeddings                                           | Yes — `r.embed` / `POST /v1/embeddings` |
 
 ### Importing categories
 
@@ -362,11 +352,12 @@ airouter/
     __init__.py       one-import facade (airouter.open / Client.chat / .ask / .handler / .add_free_pool)
     types.py          public data shapes (ProviderConfig, Tenant, Request, HistoryEntry, ...)
     preset.py         built-in provider catalog + curated free-pool model list
-    store.py          Store ABC, MemoryStore, SQLStore (sqlite3, WAL, schema shared with Go), EncryptedStore (AES-256-GCM)
+    store.py          Store ABC, MemoryStore, SQLStore (sqlite3, WAL), EncryptedStore (AES-256-GCM)
     ratelimit.py      parse rate-limit headers / Retry-After / Gemini retryDelay / quotaDetail
     limiter.py        ProviderState, acquire/release, classify_failure, observe_rate_headers
     router.py         core Router: candidates, generate, failover loop, tenant cap gate, Options, TenantPolicy
     router_history.py saving history, conversation context, listing and deletion
+    router_context.py summaries that keep long conversations going
     router_client.py  call_provider (OpenAI-compatible, Ollama, Gemini)
     router_admin.py   create_tenant, authenticate, save_provider, bootstrap_providers, ...
     router_status.py  status, usage, ProviderStatus, UsageReport
@@ -375,44 +366,32 @@ airouter/
     attach.py, attach_encode.py, caps.py   attachments, provider wire formats, model capabilities
     speak.py, transcribe.py, embed.py      TTS, STT, embeddings
     elevenlabs.py, voices.py, convert.py   ElevenLabs client, voice routing and cloning, ffmpeg / WAV helpers
-    server.py, server_ext.py   Starlette app: native + OpenAI-compatible + /v1/me/* + history/voices/embeddings
-    cli.py, cli_ext.py         argparse dispatcher and the history / voice commands
-    web/index.html    embedded web UI (the same file as the Go version)
+    rag/              knowledge bases: reading files, chunks, search, cited answers
+    server.py, server_ext.py, server_rag.py   Starlette app: native + OpenAI-compatible + /v1/me/* + knowledge bases
+    cli.py, cli_ext.py, cli_knowledge.py, dotenv.py   the `airouter` command
+    web/index.html    web UI
 docs/                guides, openapi.yaml, generated docs site (docs/tools/build_docs.py)
-examples/            runnable examples (chat.py, serve.py, audio.py)
+examples/            runnable examples (library, server, audio, knowledge base)
 tests/               pytest suite against a mock provider; tests/ui drives the web UI in jsdom
 Dockerfile, docker-compose.yml, Makefile, pyproject.toml
 ```
 
 ## Documentation
 
-[docs/INDEX.md](docs/INDEX.md) lists everything: [API](docs/API.md) · [CLI](docs/CLI.md) ·
-[library](docs/EMBEDDED_USAGE.md) · [attachments](docs/ATTACHMENTS.md) · [history](docs/HISTORY.md) ·
-[ElevenLabs](docs/ELEVENLABS.md) · [embeddings](docs/EMBEDDINGS.md) · [hosting](docs/HOSTING.md) ·
-[OpenAPI](docs/openapi.yaml). Also on [GitHub Pages](https://mrmhthegreat.github.io/airouter-py/).
-Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+[docs/INDEX.md](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/INDEX.md) lists everything: [API](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/API.md) · [CLI](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/CLI.md) ·
+[library](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/EMBEDDED_USAGE.md) · [attachments](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/ATTACHMENTS.md) · [knowledge bases](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/RAG.md) · [history](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/HISTORY.md) ·
+[ElevenLabs](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/ELEVENLABS.md) · [embeddings](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/EMBEDDINGS.md) · [hosting](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/HOSTING.md) ·
+[OpenAPI](https://github.com/mrmhthegreat/airouter-py/blob/main/docs/openapi.yaml). Also [online](https://mrmhthegreat.github.io/airouter-py/).
+Contributing: [CONTRIBUTING.md](https://github.com/mrmhthegreat/airouter-py/blob/main/CONTRIBUTING.md). Security: [SECURITY.md](https://github.com/mrmhthegreat/airouter-py/blob/main/SECURITY.md). Changes: [CHANGELOG.md](https://github.com/mrmhthegreat/airouter-py/blob/main/CHANGELOG.md).
 
-## Differences from the Go original
+## Contact
 
-The Python port is a 1:1 functional port. Notable implementation differences:
+Hassaan Ahmad, [mrmhthegreat@gmail.com](mailto:mrmhthegreat@gmail.com). Bugs and ideas:
+[issues](https://github.com/mrmhthegreat/airouter-py/issues). Security problems: [SECURITY.md](https://github.com/mrmhthegreat/airouter-py/blob/main/SECURITY.md).
 
-- HTTP server uses **FastAPI / Starlette / uvicorn** instead of `net/http`.
-- HTTP client uses **`requests`** instead of `net/http`.
-- Encryption uses **`cryptography`'s AESGCM** instead of `crypto/cipher`.
-- SQLite uses the stdlib **`sqlite3`** module instead of `mattn/go-sqlite3` /
-  `modernc.org/sqlite`.
-- CLI uses **`argparse`** instead of `flag`.
-- Provider state is protected by `threading.Lock` instead of `sync.Mutex`.
-
-All public APIs (Request/Response shapes, error types, Router methods, CLI
-subcommand flags, HTTP endpoint paths, JSON field names) match the Go original.
-The SQLite schema is identical (checked table by table, column by column against the Go schema), so
-in principle a database created by either implementation can be opened by the other when `AIROUTER_SECRET`
-is the same. Mixed use of one file by both implementations at once is **not covered by automated tests**.
-
-Practical differences: the Python server runs blocking provider calls in a thread pool, and PDF reading needs
-`pdftotext` (poppler) or the `pypdf` package (`pip install "airouter-py[pdf]"`).
+Also available: [airouter for Go](https://github.com/mrmhthegreat/airouter) (a single binary with the same API) and
+[airouter for Flutter](https://github.com/mrmhthegreat/airouter_flutter).
 
 ## License
 
-MIT — same as the original Go project. See [LICENSE](https://github.com/mrmhthegreat/airouter/blob/main/LICENSE).
+MIT. See [LICENSE](https://github.com/mrmhthegreat/airouter-py/blob/main/LICENSE).
