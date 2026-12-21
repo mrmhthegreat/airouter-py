@@ -37,7 +37,7 @@ The answer:
 {
   "answer": "Open the rear door and remove the jammed paper [1].",
   "citations": [{"n": 1, "file": "manual.pdf", "page": 4, "section": "Paper jam", "text": "…", "cited": true}],
-  "grounded": true, "mode": "hybrid", "provider": "groq", "model": "llama-3.3-70b-versatile"
+  "grounded": true, "mode": "hybrid", "provider": "groq", "model": "openai/gpt-oss-120b"
 }
 ```
 

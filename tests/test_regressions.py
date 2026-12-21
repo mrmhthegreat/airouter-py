@@ -156,3 +156,12 @@ def test_parallel_requests_count_exactly(make_router, mock):
     ts = [threading.Thread(target=lambda: r.generate(Request(prompt="x", tenant_id="t"))) for _ in range(8)]
     [t.start() for t in ts], [t.join() for t in ts]
     assert r.tenant_overview("t").cap.used == 8
+
+
+@pytest.mark.parametrize("model,sent", [("gpt-4.1", True), ("gpt-5-mini", False), ("gpt-6-luna", False), ("o3", False)])
+def test_openai_reasoning_models_get_no_temperature(model, sent):
+    from airouter.router_client import openai_fixed_temperature
+    from airouter.types import ProviderConfig
+
+    p = ProviderConfig(name="o", kind="openai", base_url="https://api.openai.com/v1", model=model)
+    assert openai_fixed_temperature(p) is not sent

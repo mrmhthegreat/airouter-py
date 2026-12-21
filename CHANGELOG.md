@@ -41,6 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Speech and transcription models with a small token limit were held to about one request a minute.
 - With several requests in progress on one model, token counts were written to the wrong request.
 - Replacing a key had no effect while the old environment variable was set; saving a provider ignored its capabilities.
+- GPT-6 models refused requests with a `temperature`; it is no longer sent to them, as with OpenAI's other reasoning models.
 - `Retry-After` sent as a date is followed for speech, transcription, embeddings and Gemini attachments too.
 - `POST /v1/transcribe` answers `413` for recordings over 32 MB instead of cutting them short.
 - Requests with no model set up answer `503`, invalid JSON and unknown time zones `400`, instead of `500`.

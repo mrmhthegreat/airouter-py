@@ -45,9 +45,9 @@ def is_openai(p: ProviderConfig) -> bool:
 
 
 def openai_fixed_temperature(p: ProviderConfig) -> bool:
-    """OpenAI's reasoning models (o1, o3, o4, gpt-5 families) only accept the default
+    """OpenAI's reasoning models (o1, o3, o4, gpt-5 and gpt-6 families) only accept the default
     temperature and answer HTTP 400 when one is sent."""
-    return is_openai(p) and p.model.lower().startswith(("o1", "o3", "o4", "gpt-5"))
+    return is_openai(p) and p.model.lower().startswith(("o1", "o3", "o4", "gpt-5", "gpt-6"))
 
 
 def _stream_lines(resp: requests.Response):
