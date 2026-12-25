@@ -26,6 +26,7 @@ from .convert import ensure_wav, maybe_convert
 from .limiter import KIND_BAD_REQUEST, estimate_tokens
 from .ratelimit import parse_retry_after
 from .voices import VoiceNotFoundError, call_speak_elevenlabs, is_elevenlabs, voice_candidates
+from .router_types import all_failed, only_own
 from .types import (
     CATEGORY_TTS,
     DEFAULT_TENANT_ID,
@@ -38,15 +39,17 @@ from .types import (
     ExhaustedError,
     HTTPError,
     ProviderConfig,
+    Request,
     SpeakRequest,
     SpeakResponse,
+    served_by,
     truncate,
 )
 
 
 def _default_voice(p: ProviderConfig) -> str:
     """Pick a sensible voice id for the provider/model when the caller did not specify one."""
-    if "generativelanguage.googleapis.com" in p.base_url:
+    if served_by(p.base_url, "generativelanguage.googleapis.com"):
         return "Kore"  # one of Gemini's 30 prebuilt voices
     if "orpheus-v1-english" in p.model:
         return "tara"  # natural female English voice
@@ -162,7 +165,7 @@ def _call_speak_gemini(r, p: ProviderConfig, req: SpeakRequest, voice: str, fmt:
 
 
 def _is_groq(p: ProviderConfig) -> bool:
-    return "api.groq.com" in p.base_url
+    return served_by(p.base_url, "api.groq.com")
 
 
 def _call_speak(r, p: ProviderConfig, req: SpeakRequest):
@@ -175,7 +178,7 @@ def _call_speak(r, p: ProviderConfig, req: SpeakRequest):
         fmt = "wav"
     if is_elevenlabs(p):
         return call_speak_elevenlabs(r, p, req, fmt)
-    if "generativelanguage.googleapis.com" in p.base_url:
+    if served_by(p.base_url, "generativelanguage.googleapis.com"):
         return _call_speak_gemini(r, p, req, voice, fmt)
     return _call_speak_openai(r, p, req, voice, fmt)
 
@@ -183,7 +186,6 @@ def _call_speak(r, p: ProviderConfig, req: SpeakRequest):
 def speak(r, req: SpeakRequest) -> SpeakResponse:
     """Synthesize speech from text. Picks a TTS provider, sends the request, fails over on errors."""
     from .limiter import observe_rate_headers
-    from .router import Request
     start = r.now()
     if not req.tenant_id:
         req.tenant_id = DEFAULT_TENANT_ID
@@ -198,7 +200,6 @@ def speak(r, req: SpeakRequest) -> SpeakResponse:
 
     cands = r._candidates(Request(tenant_id=req.tenant_id, provider=req.provider, category=CATEGORY_TTS))
     if own_only:
-        from .router import only_own
         cands = only_own(cands)
         if not cands:
             assert cap_err is not None
@@ -239,8 +240,7 @@ def speak(r, req: SpeakRequest) -> SpeakResponse:
             if last_voice_err is not None and not other_failure and attempts:
                 raise last_voice_err  # the voice is wrong; waiting would not help
             if remaining == 0 and attempts:  # every provider was tried and failed: say why, do not claim "limited"
-                from .router import _all_failed
-                raise _all_failed(attempts)
+                raise all_failed(attempts)
             if (now + min_wait) > deadline or now > start + r.request_timeout:
                 if min_wait == float("inf"):
                     min_wait = 3600

@@ -17,7 +17,7 @@ import os
 import sys
 
 import airouter
-from airouter import rag
+import airouter.rag as rag
 
 SAMPLE = """# Staff handbook
 

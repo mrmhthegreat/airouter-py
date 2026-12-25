@@ -59,20 +59,19 @@ def main() -> int:
 
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import airouter
-    from airouter import ProviderConfig, Request
 
     c = airouter.new_client(airouter.MemoryStore(), airouter.Options())
     # Bad provider has lower priority so it's tried first.
-    c.save_provider(ProviderConfig(
+    c.save_provider(airouter.ProviderConfig(
         name="bad-provider", kind="openai", base_url=f"http://127.0.0.1:{bad_port}",
         api_key="sk_bad", model="m", priority=10, workers=1,
     ))
-    c.save_provider(ProviderConfig(
+    c.save_provider(airouter.ProviderConfig(
         name="good-provider", kind="openai", base_url=f"http://127.0.0.1:{good_port}",
         api_key="sk_good", model="m", priority=20, workers=1,
     ))
 
-    resp = c.generate(Request(prompt="hi"))
+    resp = c.generate(airouter.Request(prompt="hi"))
     print("text:", resp.text)
     print("provider:", resp.provider)
     print("attempts:", resp.attempts)

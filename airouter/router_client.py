@@ -15,7 +15,7 @@ import requests
 
 from .limiter import BadResponseError
 from .ratelimit import parse_retry_after
-from .types import AttachmentResult, HTTPError, Message, ProviderConfig, Request, truncate
+from .types import AttachmentResult, HTTPError, Message, ProviderConfig, Request, served_by, truncate
 
 
 MAX_STREAM_LINE = 4 << 20
@@ -41,7 +41,7 @@ def _fold_system(msgs: list[Message]) -> list[Message]:
 
 def is_openai(p: ProviderConfig) -> bool:
     """True when the provider is OpenAI's own API."""
-    return "api.openai.com" in p.base_url
+    return served_by(p.base_url, "api.openai.com")
 
 
 def openai_fixed_temperature(p: ProviderConfig) -> bool:

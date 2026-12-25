@@ -419,14 +419,18 @@ class VectorBackend(ABC):
     name = ""  # stored on the knowledge base, e.g. "qdrant"
 
     @abstractmethod
-    def upsert(self, tenant: str, kb: str, dims: int, points: list[VectorPoint]) -> None: ...
+    def upsert(self, tenant: str, kb: str, dims: int, points: list[VectorPoint]) -> None:
+        """Insert or replace vectors."""
     @abstractmethod
     def search(self, tenant: str, kb: str, dims: int, vec: list[float], n: int,
-               filter: dict[str, str]) -> list[VectorHit]: ...
+               filter: dict[str, str]) -> list[VectorHit]:
+        """The ``n`` nearest vectors among the documents that have every label in ``filter``."""
     @abstractmethod
-    def delete_doc(self, tenant: str, kb: str, dims: int, doc: str) -> None: ...
+    def delete_doc(self, tenant: str, kb: str, dims: int, doc: str) -> None:
+        """Remove a document and everything stored with it."""
     @abstractmethod
-    def delete_kb(self, tenant: str, kb: str, dims: int) -> None: ...
+    def delete_kb(self, tenant: str, kb: str, dims: int) -> None:
+        """Remove a knowledge base and everything in it."""
 
 
 class Store(ABC):
@@ -434,27 +438,34 @@ class Store(ABC):
     can never read another's chunks. Raises NotFoundError / ExistsError for a missing / duplicate id."""
 
     @abstractmethod
-    def create_kb(self, kb: KB) -> None: ...
+    def create_kb(self, kb: KB) -> None:
+        """Add a knowledge base."""
     @abstractmethod
-    def get_kb(self, tenant: str, id: str) -> KB: ...
+    def get_kb(self, tenant: str, id: str) -> KB:
+        """One knowledge base with its counts."""
     @abstractmethod
-    def list_kbs(self, tenant: str) -> list[KB]: ...
+    def list_kbs(self, tenant: str) -> list[KB]:
+        """The knowledge bases of a tenant."""
     @abstractmethod
-    def delete_kb(self, tenant: str, id: str) -> None: ...
+    def delete_kb(self, tenant: str, id: str) -> None:
+        """Remove a knowledge base and everything in it."""
     @abstractmethod
     def add_doc(self, tenant: str, kb: str, d: Doc, chunks: list[Chunk], replace_id: str = "",
                 pin: Optional[tuple[str, str, int]] = None) -> None:
         """Store a document with its chunks and set the id of every chunk. ``replace_id`` is deleted in the same
         step; ``pin`` records (provider, model, dims) of the knowledge base, also in the same step."""
     @abstractmethod
-    def list_docs(self, tenant: str, kb: str) -> list[Doc]: ...
+    def list_docs(self, tenant: str, kb: str) -> list[Doc]:
+        """The documents of a knowledge base."""
     @abstractmethod
-    def delete_doc(self, tenant: str, kb: str, doc: str) -> None: ...
+    def delete_doc(self, tenant: str, kb: str, doc: str) -> None:
+        """Remove a document and everything stored with it."""
     @abstractmethod
     def load(self, tenant: str, kb: str) -> tuple[list[Chunk], int]:
         """Every chunk (with vectors, file names and labels) and the current revision."""
     @abstractmethod
-    def rev(self, tenant: str, kb: str) -> int: ...
+    def rev(self, tenant: str, kb: str) -> int:
+        """The current revision; it changes with every write."""
     @abstractmethod
     def replace_vectors(self, tenant: str, kb: str, provider: str, model: str, dims: int,
                         vecs: dict[int, bytes]) -> None:

@@ -24,7 +24,6 @@ from .limiter import (
     BadResponseError,
     DEFAULT_AUDIO_SEC_GUESS,
     DEFAULT_TOKEN_GUESS,
-    KIND_BAD_REQUEST,
     ProviderState,
     RequestHit,
     classify_failure,
@@ -39,11 +38,11 @@ from . import voices as _voices_mod
 from . import overview as _overview_mod
 from .attach import new_attach_set
 from .router_history import HistoryOptions, HistState
+from .router_types import Candidate, TenantLimits, all_failed, only_own
 from .store import Store
 from .types import (
     CATEGORY_TEXT,
     DEFAULT_TENANT_ID,
-    AirouterError,
     AllFailedError,
     Attempt,
     BadRequestError,
@@ -84,23 +83,6 @@ class Options:
     logf: Optional[Callable[..., None]] = None
     # Saves every request and its result in the database (see HistoryOptions). Off by default in the library.
     history: HistoryOptions = field(default_factory=HistoryOptions)
-
-
-# ---------------------------------------------------------------------------
-# Candidate
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class Candidate:
-    cfg: ProviderConfig
-    state: ProviderState
-
-    def fraction_used(self) -> float:
-        with self.state.mu:
-            if self.cfg.rpd > 0:
-                return self.state.requests_today / float(self.cfg.rpd)
-            return self.state.requests_today / 1000.0
 
 
 # ---------------------------------------------------------------------------
@@ -432,7 +414,7 @@ class Router:
 
             if picked is None:
                 if remaining == 0 or (failed and all_daily):
-                    raise _all_failed(attempts)
+                    raise all_failed(attempts)
                 if all_daily or (now + min_wait) > deadline or now > request_deadline:
                     if now > request_deadline:
                         raise ErrTimeout()
@@ -752,23 +734,9 @@ class BootstrapOptions:
     no_env: bool = False
 
 
-@dataclass
-class TenantLimits:
-    rpm: Optional[int] = None
-    rpd: Optional[int] = None
-    tpm: Optional[int] = None
-    workers: Optional[int] = None
-    priority: Optional[int] = None
-
-
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
-
-
-def only_own(cands: list[Candidate]) -> list[Candidate]:
-    """Keep only the tenant's own providers."""
-    return [c for c in cands if c.cfg.tenant_id]
 
 
 def _build_messages(req: Request) -> list[Message]:
@@ -787,17 +755,6 @@ def _build_messages(req: Request) -> list[Message]:
                 msgs[i] = Message(msgs[i].role, msgs[i].content, list(msgs[i].attachments) + list(req.attachments))
                 break
     return msgs
-
-
-def _all_failed(attempts: list[Attempt]) -> AirouterError:
-    """Build the right error once every candidate has failed.
-
-    If every attempt was rejected as a bad request, that is the caller's
-    fault (HTTP 400), not a provider outage (HTTP 502).
-    """
-    if attempts and all(a.kind == KIND_BAD_REQUEST for a in attempts):
-        return BadRequestError(attempts[0].error, attempts)
-    return AllFailedError(attempts)
 
 
 def _extract_json(s: str) -> tuple[Any, bool]:

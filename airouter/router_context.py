@@ -19,7 +19,7 @@ import dataclasses
 from typing import TYPE_CHECKING, Optional
 
 from ._locks import KeyedLocks
-from .router_history import MAX_HISTORY_TURNS
+from .router_types import MAX_HISTORY_TURNS
 from .types import (
     DEFAULT_TENANT_ID,
     HISTORY_CHAT,
@@ -37,7 +37,7 @@ from .types import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .router import Router
+    from ._typing import Router
 
 CONTEXT_RECENT = "recent"
 CONTEXT_SUMMARY = "summary"

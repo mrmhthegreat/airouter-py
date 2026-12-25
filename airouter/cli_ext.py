@@ -31,7 +31,7 @@ def history_from_env() -> HistoryOptions:
         try:
             o.retention = parse_age(v)
         except ValueError:
-            pass
+            pass  # not an age: nothing is deleted
     return o
 
 
@@ -134,7 +134,8 @@ def cmd_history(args: list[str], open_router, print_error) -> None:
                              since_ns=parse_date_ns(ns.since), until_ns=parse_date_ns(ns.until))
             es, nxt = r.list_history(q)
             if ns.json:
-                return pj({"entries": [e.to_dict() for e in es], "next_cursor": nxt})
+                pj({"entries": [e.to_dict() for e in es], "next_cursor": nxt})
+                return
             rows = [["ID", "TIME", "KIND", "CONVERSATION", "PROVIDER / MODEL", "STATUS", "PROMPT"]]
             for e in es:
                 prompt = " ".join(e.prompt.split())
@@ -149,7 +150,8 @@ def cmd_history(args: list[str], open_router, print_error) -> None:
                 raise SystemExit("usage: history show ID")
             e = r.get_history(ns.tenant, pos[0])
             if ns.json:
-                return pj(e.to_dict())
+                pj(e.to_dict())
+                return
             print(f"{e.id}   {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(e.created_ns / 1e9))}   {e.kind}   "
                   f"{e.provider} / {e.model}   {e.status}   {e.tokens} tokens, {e.latency_ms}ms")
             if e.conversation_id:
@@ -177,7 +179,8 @@ def cmd_history(args: list[str], open_router, print_error) -> None:
         elif sub == "conversations":
             cs = r.conversations(ns.tenant, ns.limit)
             if ns.json:
-                return pj({"conversations": [c.to_dict() for c in cs]})
+                pj({"conversations": [c.to_dict() for c in cs]})
+                return
             rows = [["CONVERSATION", "ENTRIES", "FIRST", "LAST", "LAST MODEL"]]
             rows += [[c.conversation_id, str(c.entries), _when(c.first_ns), _when(c.last_ns),
                       f"{c.last_provider} / {c.last_model}"] for c in cs]
@@ -212,7 +215,8 @@ def cmd_voice(args: list[str], open_router, print_error) -> None:
         if sub == "list":
             vs = r.list_voices(ns.tenant, ns.provider, ns.search)
             if ns.json:
-                return print(_json.dumps({"voices": [v.to_dict() for v in vs]}, indent=2, ensure_ascii=False))
+                print(_json.dumps({"voices": [v.to_dict() for v in vs]}, indent=2, ensure_ascii=False))
+                return
             rows = [["VOICE ID", "NAME", "CATEGORY", "PROVIDER", "NOTES"]]
             for v in vs:
                 notes = ", ".join(x for x in ("cloned by you" if v.cloned else "", "shared" if v.shared else "",

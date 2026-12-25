@@ -10,7 +10,7 @@ from .limiter import loc_for
 from .types import DEFAULT_TENANT_ID, ErrUnknownTenant, Tenant, _iso
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .router import Router
+    from ._typing import Router
 
 
 @dataclass

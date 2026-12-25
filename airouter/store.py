@@ -131,17 +131,23 @@ class Store(ABC):
 
     # ---- Tenants ---------------------------------------------------------
     @abstractmethod
-    def create_tenant(self, t: Tenant, key_hash: str) -> None: ...
+    def create_tenant(self, t: Tenant, key_hash: str) -> None:
+        """Add a tenant with the hash of its key."""
     @abstractmethod
-    def tenant_by_id(self, id: str) -> Optional[Tenant]: ...
+    def tenant_by_id(self, id: str) -> Optional[Tenant]:
+        """The tenant, or None."""
     @abstractmethod
-    def tenant_by_key_hash(self, hash: str) -> Optional[Tenant]: ...
+    def tenant_by_key_hash(self, hash: str) -> Optional[Tenant]:
+        """The tenant whose key has this hash, or None."""
     @abstractmethod
-    def list_tenants(self) -> list[Tenant]: ...
+    def list_tenants(self) -> list[Tenant]:
+        """Every tenant."""
     @abstractmethod
-    def update_tenant_profile(self, id: str, name: str, tz: str) -> None: ...
+    def update_tenant_profile(self, id: str, name: str, tz: str) -> None:
+        """Change the name and time zone of a tenant."""
     @abstractmethod
-    def update_tenant_key_hash(self, id: str, key_hash: str) -> None: ...
+    def update_tenant_key_hash(self, id: str, key_hash: str) -> None:
+        """Replace the hash of a tenant's key; the old key stops working."""
     @abstractmethod
     def update_tenant_cap(self, id: str, daily_limit: int, pool_only: bool, disabled: bool) -> None:
         """Change the daily request cap and what it counts; can disable the tenant. ErrNotFound if missing."""
@@ -154,7 +160,8 @@ class Store(ABC):
 
     # ---- History ---------------------------------------------------------
     @abstractmethod
-    def add_history(self, e: HistoryEntry) -> None: ...
+    def add_history(self, e: HistoryEntry) -> None:
+        """Save one request and its result."""
     @abstractmethod
     def list_history(self, q: HistoryQuery) -> tuple[list[HistoryEntry], str]:
         """Entries newest first, plus a cursor for the next page ("" = no more)."""
@@ -168,7 +175,8 @@ class Store(ABC):
     def purge_history_before(self, ns: int) -> int:
         """Remove entries of every tenant older than ``ns`` (retention)."""
     @abstractmethod
-    def list_conversations(self, tenant_id: str, limit: int = 0) -> list[ConversationSummary]: ...
+    def list_conversations(self, tenant_id: str, limit: int = 0) -> list[ConversationSummary]:
+        """A tenant's conversations, the most recent first."""
     @abstractmethod
     def set_tenant_history(self, tenant_id: str, off: bool) -> None:
         """Turn history saving off (True) or on (False) for a tenant."""
@@ -195,43 +203,57 @@ class Store(ABC):
 
     # ---- Voices ----------------------------------------------------------
     @abstractmethod
-    def save_voice(self, v: VoiceRecord) -> None: ...
+    def save_voice(self, v: VoiceRecord) -> None:
+        """Insert or replace the record of a cloned voice."""
     @abstractmethod
-    def voice_by_id(self, voice_id: str) -> Optional[VoiceRecord]: ...
+    def voice_by_id(self, voice_id: str) -> Optional[VoiceRecord]:
+        """The record of a cloned voice, or None."""
     @abstractmethod
-    def list_voices(self, tenant_id: str = "") -> list[VoiceRecord]: ...
+    def list_voices(self, tenant_id: str = "") -> list[VoiceRecord]:
+        """Cloned voices of one tenant, or of every tenant ("")."""
     @abstractmethod
-    def delete_voice(self, voice_id: str) -> None: ...
+    def delete_voice(self, voice_id: str) -> None:
+        """Remove the record of a cloned voice."""
     @abstractmethod
-    def set_voice_shared(self, voice_id: str, shared: bool) -> None: ...
+    def set_voice_shared(self, voice_id: str, shared: bool) -> None:
+        """Let every tenant use a voice, or make it private again."""
 
     # ---- Providers -------------------------------------------------------
     @abstractmethod
-    def save_provider(self, p: ProviderConfig) -> None: ...
+    def save_provider(self, p: ProviderConfig) -> None:
+        """Insert a provider (id 0; the new id is set on it) or update it."""
     @abstractmethod
-    def list_providers(self) -> list[ProviderConfig]: ...
+    def list_providers(self) -> list[ProviderConfig]:
+        """Every provider."""
     @abstractmethod
-    def delete_provider(self, id: int) -> None: ...
+    def delete_provider(self, id: int) -> None:
+        """Remove a provider."""
 
     # ---- Pauses ----------------------------------------------------------
     # A pause survives restarts and separate CLI runs: a provider that hit
     # its daily limit stays skipped until reset, even if the process restarts.
     @abstractmethod
-    def set_pause(self, provider_id: int, until: float, reason: str) -> None: ...
+    def set_pause(self, provider_id: int, until: float, reason: str) -> None:
+        """Skip a provider until a time (unix seconds; 0 = no pause)."""
     @abstractmethod
-    def get_pause(self, provider_id: int) -> tuple[float, str]: ...
+    def get_pause(self, provider_id: int) -> tuple[float, str]:
+        """Until when a provider is paused, and why."""
 
     # ---- Usage -----------------------------------------------------------
     @abstractmethod
     def add_usage(self, tenant_id: str, provider_id: int, day: str,
-                  requests: int, tokens: int, errs: int) -> None: ...
+                  requests: int, tokens: int, errs: int) -> None:
+        """Add to the counters of a tenant and provider for a day."""
     @abstractmethod
-    def provider_day_usage(self, provider_id: int, day: str) -> tuple[int, int]: ...
+    def provider_day_usage(self, provider_id: int, day: str) -> tuple[int, int]:
+        """(requests, tokens) of a provider on a day, all tenants together."""
     @abstractmethod
     def tenant_provider_usage(self, tenant_id: str, provider_id: int,
-                              day: str) -> tuple[int, int, int]: ...
+                              day: str) -> tuple[int, int, int]:
+        """(requests, tokens, errors) of a tenant with one provider on a day."""
     @abstractmethod
-    def tenant_day_usage(self, tenant_id: str, day: str) -> int: ...
+    def tenant_day_usage(self, tenant_id: str, day: str) -> int:
+        """Requests of a tenant on a day, all providers together."""
 
     def close(self) -> None:
         pass
@@ -752,7 +774,7 @@ class SQLStore(Store):
                               for a in d.get("attempts", [])]
                 e.metadata = d.get("metadata") or {}
             except (ValueError, TypeError, AttributeError):
-                pass
+                pass  # damaged details: the entry itself is still useful
         return e
 
     def list_history(self, q: HistoryQuery) -> tuple[list[HistoryEntry], str]:
@@ -1284,7 +1306,7 @@ def master_secret(key_file: str) -> tuple[bytes, str]:
         if s:
             return s.encode("utf-8"), key_file
     except FileNotFoundError:
-        pass
+        pass  # first start: a key is created below
     raw = secrets.token_bytes(32)
     s = raw.hex()
     # Create with restrictive perms (best-effort on Windows)

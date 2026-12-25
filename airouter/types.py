@@ -12,6 +12,7 @@ import re
 import time
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from typing import Any, Callable, Optional
 
 DEFAULT_TENANT_ID = "default"
@@ -568,6 +569,18 @@ class TranscribeResponse:
 # ---------------------------------------------------------------------------
 
 
+def served_by(base_url: str, host: str) -> bool:
+    """Whether a base URL belongs to a service: its host is ``host`` or a subdomain of it, or the URL goes through
+    a proxy that has ``host`` as a part of the path. A name that only contains it does not count
+    (``api.openai.com.example.net``)."""
+    try:
+        u = urlsplit((base_url or "").lower())
+        name = u.hostname or ""
+    except ValueError:
+        return False
+    return name == host or name.endswith("." + host) or host in u.path.split("/")
+
+
 @dataclass
 class ProviderConfig:
     """One model on one provider. Every entry has its OWN limits.
@@ -761,7 +774,7 @@ class Tenant:
     disabled: bool = False
     # True: do not save this tenant's requests and responses, even when history is on.
     no_history: bool = False
-    created_at: float = field(default_factory=lambda: time.time())
+    created_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -905,7 +918,7 @@ class VoiceRecord:
     provider_id: int = 0
     name: str = ""
     description: str = ""
-    created_at: float = field(default_factory=lambda: time.time())
+    created_at: float = field(default_factory=time.time)
     # Only meaningful for the operator (default tenant): a shared voice can be listed and
     # spoken by every tenant. Tenants' own clones are never shared.
     shared: bool = False

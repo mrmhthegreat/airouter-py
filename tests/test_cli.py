@@ -7,7 +7,6 @@ import pytest
 
 from airouter import cli
 from airouter.cli_ext import parse_age, parse_date_ns
-from conftest import add_provider  # noqa: F401  (fixtures)
 from test_attachments import PNG
 
 

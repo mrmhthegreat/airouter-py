@@ -61,16 +61,15 @@ def main() -> int:
 
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import airouter
-    from airouter import ProviderConfig, Tenant
     from airouter.server import new_handler
 
     c = airouter.new_client(airouter.MemoryStore(), airouter.Options())
-    c.save_provider(ProviderConfig(
+    c.save_provider(airouter.ProviderConfig(
         name="mock-gpt", kind="openai", base_url=f"http://127.0.0.1:{mock_port}",
         api_key="sk_mock", model="mock-model", priority=10, workers=1,
     ))
     admin_token = "test-admin-token-123"
-    _, tenant_key = c.create_tenant(Tenant(id="acme", name="Acme", tz="UTC"))
+    _, tenant_key = c.create_tenant(airouter.Tenant(id="acme", name="Acme", tz="UTC"))
 
     app = new_handler(c.router, admin_token)
 

@@ -10,7 +10,7 @@ from typing import Any, Callable, Optional
 import pytest
 
 import airouter
-from airouter import router as _router
+import airouter.router as _router
 from airouter.store import MemoryStore
 from airouter.types import ProviderConfig
 
@@ -66,7 +66,8 @@ class MockProvider:
                     else:
                         payload = {"error": {"message": f"mock error {status}"}}
                 if isinstance(payload, Stream):
-                    return self._stream(payload)
+                    self._stream(payload)
+                    return
                 data = payload if isinstance(payload, (bytes, bytearray)) else json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/octet-stream" if isinstance(payload, (bytes, bytearray)) else "application/json")

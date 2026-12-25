@@ -116,12 +116,12 @@ def save_provider(r, p: ProviderConfig) -> None:
         try:
             clear_pause(r, p.id)
         except Exception:
-            pass
+            pass  # the provider is saved; an old pause ends by itself
     if is_new and p.used_today_hint > 0:
         try:
             r.store.add_usage("_seed", p.id, day_of(p, r.now()), p.used_today_hint, 0, 0)
         except Exception:
-            pass
+            pass  # the hint is optional
     r.refresh_providers()
 
 
@@ -153,7 +153,7 @@ def set_disabled(r, id: int, disabled: bool) -> None:
                 try:
                     clear_pause(r, id)
                 except Exception:
-                    pass
+                    pass  # the provider is on; an old pause ends by itself
             r.refresh_providers()
             return
     raise ErrNotFound()

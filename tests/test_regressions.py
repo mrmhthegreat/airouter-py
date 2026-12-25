@@ -165,3 +165,13 @@ def test_openai_reasoning_models_get_no_temperature(model, sent):
 
     p = ProviderConfig(name="o", kind="openai", base_url="https://api.openai.com/v1", model=model)
     assert openai_fixed_temperature(p) is not sent
+
+
+def test_a_service_is_recognised_by_its_host_not_by_any_mention_of_it():
+    from airouter.types import served_by
+    for url in ("https://api.openai.com/v1", "https://API.OpenAI.com:443/v1", "https://eu.api.openai.com/v1",
+                "https://proxy.example.net/api.openai.com/v1"):  # the last one goes through a proxy
+        assert served_by(url, "api.openai.com"), url
+    for url in ("https://api.openai.com.example.net/v1", "https://notapi.openai.com/v1", "https://example.net/?u=api.openai.com",
+                "https://example.net/v1", "http://[bad", ""):
+        assert not served_by(url, "api.openai.com"), url

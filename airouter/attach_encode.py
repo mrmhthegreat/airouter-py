@@ -27,7 +27,7 @@ from .types import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .router import Router
+    from ._typing import Router
 
 
 @dataclass
