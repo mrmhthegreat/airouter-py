@@ -13,7 +13,7 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from . import rag
-from . import server as S
+from . import server_common as S
 from .rag.base import MAX_FILE_BYTES, _from_dict
 from .server_ext import MAX_UPLOAD_BYTES, _err, _optional_object, content_length, run, truthy
 from .types import AirouterError

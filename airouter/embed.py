@@ -9,6 +9,7 @@ import requests
 
 from .limiter import BadResponseError
 from .ratelimit import parse_retry_after
+from .router_types import all_failed, only_own
 from .types import (
     CATEGORY_EMBED,
     DEFAULT_TENANT_ID,
@@ -28,7 +29,7 @@ from .types import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .router import Router
+    from ._typing import Router
 
 # How many texts go to a provider in one HTTP request. A longer list is split into several
 # requests to the SAME provider, so all vectors of one call always come from one model.
@@ -136,7 +137,6 @@ def embed(r: "Router", req: EmbedRequest) -> EmbedResponse:
     own_only, cap_err = r._cap_gate(tenant, start)
     cands = r._candidates(Request(tenant_id=req.tenant_id, provider=req.provider, category=CATEGORY_EMBED))
     if own_only:
-        from .router import only_own
         cands = only_own(cands)
         if not cands:
             assert cap_err is not None
@@ -170,8 +170,7 @@ def embed(r: "Router", req: EmbedRequest) -> EmbedResponse:
             min_wait = min(min_wait, wait)
         if picked is None:
             if remaining == 0 and attempts:  # every provider was tried and failed
-                from .router import _all_failed
-                raise _all_failed(attempts)
+                raise all_failed(attempts)
             if now + min_wait > deadline or now > hard_deadline:
                 raise ExhaustedError(3600 if min_wait == float("inf") else min_wait, reasons)
             time.sleep(min(min_wait + 0.02, max(0.0, deadline - now)))

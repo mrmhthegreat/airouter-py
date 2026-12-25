@@ -83,13 +83,17 @@ def test_history_list_get_delete_and_tenant_isolation(api):
     assert len(page2["entries"]) == 1
     assert api.get(f"/v1/history/{ids[0]}", headers=api.h).json()["prompt"] == "q0"
     assert api.get(f"/v1/history/{ids[0]}", headers=api.h2).status_code == 404            # never across tenants
-    assert api.delete(f"/v1/history/{ids[0]}", headers=api.h2).status_code == 404
-    assert api.delete(f"/v1/history/{ids[0]}", headers=api.h).json() == {"deleted": 1}
+    gone = api.delete(f"/v1/history/{ids[0]}", headers=api.h2)
+    assert gone.status_code == 404
+    gone = api.delete(f"/v1/history/{ids[0]}", headers=api.h)
+    assert gone.json() == {"deleted": 1}
     assert api.get("/v1/history?q=q1", headers=api.h).json()["entries"][0]["prompt"] == "q1"
     assert api.get("/v1/history?limit=0", headers=api.h).status_code == 400
     assert api.get("/v1/history?since=nonsense", headers=api.h).status_code == 400
-    assert api.delete("/v1/history", headers=api.h).status_code == 400                    # refuses an empty filter
-    assert api.delete("/v1/history?all=1", headers=api.h).json() == {"deleted": 2}
+    gone = api.delete("/v1/history", headers=api.h)
+    assert gone.status_code == 400                    # refuses an empty filter
+    gone = api.delete("/v1/history?all=1", headers=api.h)
+    assert gone.json() == {"deleted": 2}
     assert len(api.get("/v1/history", headers=api.h2).json()["entries"]) == 1
 
 
@@ -101,8 +105,10 @@ def test_conversations_endpoints(api):
     d = api.get("/v1/conversations/talk", headers=api.h).json()
     assert d["title"] == "hello 0" and [e["prompt"] for e in d["entries"]] == ["hello 0", "hello 1"]
     assert api.get("/v1/conversations/nope", headers=api.h).status_code == 404
-    assert api.delete("/v1/conversations/talk", headers=api.h).json() == {"deleted": 2}
-    assert api.delete("/v1/conversations/talk", headers=api.h).status_code == 404
+    gone = api.delete("/v1/conversations/talk", headers=api.h)
+    assert gone.json() == {"deleted": 2}
+    gone = api.delete("/v1/conversations/talk", headers=api.h)
+    assert gone.status_code == 404
 
 
 def test_history_turns_via_http(api):
@@ -183,8 +189,10 @@ def test_voices_endpoints_clone_list_delete_share(make_router, mock):
     assert CLONE in {v["id"] for v in c.get("/v1/voices", headers=h).json()["voices"]}
     sp = c.post("/v1/speak", headers=h, json={"text": "hi", "voice": CLONE, "format": "mp3", "voice_settings": {"stability": 0.4}})
     assert sp.status_code == 200 and sp.headers["X-AIRouter-Voice"] == CLONE
-    assert c.delete(f"/v1/voices/{CLONE}", headers=h).status_code == 404                     # not the owner
-    assert c.delete(f"/v1/voices/{CLONE}", headers=adm).json() == {"deleted": True}
+    gone = c.delete(f"/v1/voices/{CLONE}", headers=h)
+    assert gone.status_code == 404                     # not the owner
+    gone = c.delete(f"/v1/voices/{CLONE}", headers=adm)
+    assert gone.json() == {"deleted": True}
 
 
 def test_unknown_voice_is_404_voice_not_found(make_router, mock):
@@ -268,7 +276,7 @@ def test_me_provider_caps_actions(api):
 def test_presets_shape_matches_go_server(api):
     d = api.get("/v1/presets").json()
     assert set(d["groq"]) == {"Kind", "BaseURL", "APIKeyEnv", "ResetTZ", "JSONMode", "SystemRole", "Category"}
-    assert d["groq"]["BaseURL"].startswith("https://api.groq.com")
+    assert d["groq"]["BaseURL"] == "https://api.groq.com/openai/v1"
     fp = api.get("/v1/presets/free-pool?category=text").json()
     assert isinstance(fp, (dict, list)) and fp
 

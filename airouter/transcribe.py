@@ -19,8 +19,10 @@ from typing import Optional
 
 import requests
 
+from .convert import mime_from_filename
 from .limiter import estimate_tokens, observe_rate_headers
 from .ratelimit import parse_retry_after
+from .router_types import all_failed, only_own
 from .types import (
     CATEGORY_STT,
     DEFAULT_TENANT_ID,
@@ -33,27 +35,12 @@ from .types import (
     ExhaustedError,
     HTTPError,
     ProviderConfig,
+    Request,
     TranscribeRequest,
     TranscribeResponse,
+    served_by,
     truncate,
 )
-
-
-def _mime_from_filename(name: str) -> str:
-    low = (name or "").lower()
-    if low.endswith(".mp3"):
-        return "audio/mpeg"
-    if low.endswith(".wav"):
-        return "audio/wav"
-    if low.endswith(".m4a"):
-        return "audio/mp4"
-    if low.endswith(".ogg"):
-        return "audio/ogg"
-    if low.endswith(".flac"):
-        return "audio/flac"
-    if low.endswith(".webm"):
-        return "audio/webm"
-    return "application/octet-stream"
 
 
 def _wav_duration_seconds(audio: bytes) -> int:
@@ -114,7 +101,7 @@ def _estimate_stt_audio_seconds(audio: bytes, filename: str, mime_type: str) -> 
 def _call_transcribe_openai(r, p: ProviderConfig, req: TranscribeRequest):
     url = p.base_url + "/audio/transcriptions"
     filename = req.filename or "audio.bin"
-    mime = req.mime_type or _mime_from_filename(filename)
+    mime = req.mime_type or mime_from_filename(filename)
     files = {"file": (filename, req.audio, mime)}
     data = {"model": p.model, "response_format": "json"}
     if req.language:
@@ -241,7 +228,7 @@ def _gemini_delete_file(r, p: ProviderConfig, file_name: str) -> None:
     try:
         r.session.delete(url, headers=headers, timeout=10)
     except Exception:
-        pass
+        pass  # Google deletes uploads by itself after 48 hours
 
 
 def _gemini_transcribe_interactions(r, p: ProviderConfig, file_uri: str, req: TranscribeRequest):
@@ -290,7 +277,7 @@ def _gemini_transcribe_interactions(r, p: ProviderConfig, file_uri: str, req: Tr
 
 def _call_transcribe_gemini(r, p: ProviderConfig, req: TranscribeRequest):
     filename = req.filename or "audio.bin"
-    mime = req.mime_type or _mime_from_filename(filename)
+    mime = req.mime_type or mime_from_filename(filename)
     file_name, file_uri, err = _gemini_upload_file(r, p, req.audio, mime, filename)
     if err:
         return "", "", (ValueError(f"gemini files upload: {err}") if not isinstance(err, HTTPError) else err)
@@ -316,7 +303,7 @@ def _call_transcribe(r, p: ProviderConfig, req: TranscribeRequest):
         if not text.strip():
             return "", "", ValueError("empty transcription (no speech detected?)")
         return text, lang, None
-    if "generativelanguage.googleapis.com" in p.base_url:
+    if served_by(p.base_url, "generativelanguage.googleapis.com"):
         return _call_transcribe_gemini(r, p, req)
     return _call_transcribe_openai(r, p, req)
 
@@ -335,10 +322,8 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
         raise ErrTenantDisabled()
     own_only, cap_err = r._cap_gate(tenant, start)
 
-    from .router import Request
     cands = r._candidates(Request(tenant_id=req.tenant_id, provider=req.provider, category=CATEGORY_STT))
     if own_only:
-        from .router import only_own
         cands = only_own(cands)
         if not cands:
             assert cap_err is not None
@@ -374,8 +359,7 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
 
         if picked is None:
             if remaining == 0 and attempts:  # every provider was tried and failed: say why
-                from .router import _all_failed
-                raise _all_failed(attempts)
+                raise all_failed(attempts)
             if (now + min_wait) > deadline or now > start + r.request_timeout:
                 if min_wait == float("inf"):
                     min_wait = 3600

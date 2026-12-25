@@ -40,10 +40,12 @@ from .types import (
     NoCapableProviderError,
     ProviderConfig,
     normalize_caps,
+    served_by,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .router import Candidate, Router
+    from ._typing import Router
+    from .router_types import Candidate
 
 KIND_UNSUPPORTED_INPUT = "unsupported_input"  # the model refused a kind of file it was sent
 LEARN_TTL = 6 * 3600.0
@@ -56,7 +58,7 @@ DISCOVER_RETRY = 10 * 60.0
 
 
 def is_gemini_provider(p: ProviderConfig) -> bool:
-    return "generativelanguage.googleapis.com" in p.base_url
+    return served_by(p.base_url, "generativelanguage.googleapis.com")
 
 
 def preset_caps(p: ProviderConfig) -> Optional[list[str]]:
@@ -266,7 +268,7 @@ def discover_caps(r: "Router", p: ProviderConfig) -> tuple[list[str], bool]:
         if caps is None:
             return [], False  # an older Ollama does not report capabilities
         return ([CAP_VISION] if "vision" in caps else []), True
-    if "openrouter.ai" in p.base_url:
+    if served_by(p.base_url, "openrouter.ai"):
         headers = {"Authorization": f"Bearer {p.resolve_key()}"} if p.resolve_key() else {}
         resp = r.session.get(p.base_url.rstrip("/") + "/models", headers=headers, timeout=6)
         if resp.status_code // 100 != 2:
@@ -293,7 +295,7 @@ def auto_discover(r: "Router", c: "Candidate") -> None:
     p = c.cfg
     if p.caps_source or r._caps.disable or p.id == 0 or preset_caps(p):
         return
-    if p.kind != "ollama" and "openrouter.ai" not in p.base_url:
+    if p.kind != "ollama" and not served_by(p.base_url, "openrouter.ai"):
         return
     now = r.now()
     with r._caps.mu:

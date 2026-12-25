@@ -28,7 +28,7 @@ def test_add_list_never_returns_the_key(api):
     r = add_groq(api)
     assert r.status_code == 201 and "gsk_secret" not in r.text
     d = r.json()
-    assert d["base_url"].startswith("https://api.groq.com") and d["tenant_id"] == "a"
+    assert d["base_url"] == "https://api.groq.com/openai/v1" and d["tenant_id"] == "a"
     lst = api.get("/v1/me/providers", headers=api.ha).json()
     assert [p["model"] for p in lst["own"]] == ["llama-3.3-70b-versatile"] and "gsk_secret" not in str(lst)
     assert api.get("/v1/me/providers", headers=api.hb).json()["own"] == []        # B sees nothing of A's
@@ -94,8 +94,10 @@ def test_tenants_cannot_touch_each_others_models(api):
 
 def test_delete_removes_model_and_second_delete_is_404(api):
     pid = add_groq(api).json()["id"]
-    assert api.delete(f"/v1/me/providers/{pid}", headers=api.ha).json() == {"deleted": True}
-    assert api.delete(f"/v1/me/providers/{pid}", headers=api.ha).status_code == 404
+    gone = api.delete(f"/v1/me/providers/{pid}", headers=api.ha)
+    assert gone.json() == {"deleted": True}
+    gone = api.delete(f"/v1/me/providers/{pid}", headers=api.ha)
+    assert gone.status_code == 404
 
 
 def test_export_import_roundtrip_without_keys_leaking_to_other_tenants(api):

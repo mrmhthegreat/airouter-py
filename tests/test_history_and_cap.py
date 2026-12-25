@@ -128,7 +128,7 @@ def test_retention_purges_old_entries(make_router, mock):
     add_provider(r, mock)
     r.store.add_history(__import__("airouter").types.HistoryEntry(id="old", tenant_id="default", created_ns=1, kind="chat"))
     r.generate(Request(prompt="new"))
-    assert r.get_history("default", "new") if False else r.store.get_history("default", "old") is None
+    assert r.store.get_history("default", "old") is None
 
 
 # ---- tenant cap gate -------------------------------------------------------

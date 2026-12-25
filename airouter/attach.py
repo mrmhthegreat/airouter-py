@@ -120,7 +120,7 @@ def detect_kind(a: Attachment) -> tuple[str, str, bool]:
                 if "word/document.xml" in zf.namelist():
                     return ATTACH_TEXT, _DOCX_MIME, True
         except zipfile.BadZipFile:
-            pass
+            pass  # not a readable zip: refused below
         raise BadRequestError(
             f"attachment {a.filename!r} is a zip-based file (xlsx, pptx, zip ...) that airouter cannot read; "
             "send a PDF, a Word .docx, an image or a text file")

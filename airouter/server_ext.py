@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
 
-from . import server as S
+from . import server_common as S
 from .router import Router
 from .types import (
     CATEGORY_EMBED,

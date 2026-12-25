@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-22
+## [0.3.0] - 2026-12-25
 
 ### Added
 - **Knowledge bases (RAG)**: add PDFs, Word files, HTML, Markdown, text or web pages and get answers that cite them.
@@ -30,6 +30,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - A tenant's daily cap could be missed for hours each day when the tenant and a provider were on different dates.
   The cap is now counted per day of the tenant. Counting starts fresh on the day of the upgrade.
 - PDFs read with `pypdf` are read in a separate process with a time limit.
+- A service (OpenAI, Gemini, Groq, ElevenLabs, OpenRouter) is recognised by the host in the base URL. Before, any address
+  that contained the name was treated as that service.
 
 ### Changed
 - `pypdf` is installed with the package, so PDFs work without poppler. The `pdf` extra is empty and kept for compatibility.

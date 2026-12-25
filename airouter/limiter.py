@@ -403,12 +403,12 @@ def observe_rate_headers(
         try:
             store.add_usage("_sync", cfg.id, day_of(cfg, now), delta, 0, 0)
         except Exception:
-            pass
+            pass  # only the saved total is behind; the limits in memory are right
     if until > now and store is not None:
         try:
             store.set_pause(cfg.id, until, why)
         except Exception:
-            pass
+            pass  # the pause still works in this process, it is just not saved
 
 
 __all__ = [

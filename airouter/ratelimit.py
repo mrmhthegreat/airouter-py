@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from typing import Any, Optional
 
+from .types import served_by
+
 # Hosts whose plain x-ratelimit-*-requests headers describe a PER-DAY window
 # (Groq). For every other host the plain names are treated as per-minute
 # (OpenAI style); the explicit "-day" / "-minute" header names (Cerebras
@@ -124,7 +126,7 @@ def parse_retry_after(v: str, now: Optional[float] = None) -> float:
         if f >= 0:
             return f
     except ValueError:
-        pass
+        pass  # not a number: try a date
     try:
         dt = parsedate_to_datetime(v)
         if dt is not None:
@@ -132,7 +134,7 @@ def parse_retry_after(v: str, now: Optional[float] = None) -> float:
             if d > 0:
                 return d
     except (TypeError, ValueError):
-        pass
+        pass  # not a date either
     return 0.0
 
 
@@ -179,7 +181,7 @@ def parse_rate_headers(headers: dict[str, str], now: Optional[float] = None,
     elif ri.limit_requests >= 0 or ri.remaining_requests >= 0:
         ri.requests_window = "minute"
         for host in DAILY_REQUEST_HOST_HINTS:
-            if host in (base_url or ""):
+            if served_by(base_url, host):
                 ri.requests_window = "day"
                 break
     ok = (
@@ -230,7 +232,7 @@ def quota_detail(body: str) -> tuple[bool, float, bool]:
                 retry = float(rd.rstrip("s"))
                 ok = True
             except ValueError:
-                pass
+                pass  # no usable delay in this entry
     return daily, retry, ok
 
 

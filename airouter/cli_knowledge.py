@@ -86,12 +86,14 @@ def cmd_knowledge(args: list[str], open_router) -> None:
         kb = svc.create_kb(ns.tenant, " ".join(pos), embed_provider=ns.embed_provider, chunk_tokens=ns.chunk_tokens,
                            local_vectors=ns.local_vectors)
         if ns.json:
-            return pj(kb.to_dict())
+            pj(kb.to_dict())
+            return
         print(f'created knowledge base "{kb.id}". Add documents with: knowledge add {kb.id} FILE...')
     elif sub == "list":
         kbs = svc.list_kbs(ns.tenant)
         if ns.json:
-            return pj({"knowledge": [k.to_dict() for k in kbs]})
+            pj({"knowledge": [k.to_dict() for k in kbs]})
+            return
         _table([["ID", "NAME", "DOCUMENTS", "CHUNKS", "EMBEDDING MODEL"]] + [
             [k.id, k.name, str(k.docs), str(k.chunks),
              k.model or ("none: keyword search only" if k.keyword_only else "(set by the first document)")] for k in kbs])
@@ -122,7 +124,8 @@ def cmd_knowledge(args: list[str], open_router) -> None:
         need(1, "docs KB")
         docs = svc.list_docs(ns.tenant, pos[0])
         if ns.json:
-            return pj({"documents": [d.to_dict() for d in docs]})
+            pj({"documents": [d.to_dict() for d in docs]})
+            return
         _table([["ID", "FILE", "KIND", "CHUNKS", "ADDED", "LABELS"]] + [
             [d.id, d.name, d.kind, str(d.chunks), time.strftime("%Y-%m-%d %H:%M", time.localtime(d.created_ns / 1e9)),
              " ".join(f"{k}={v}" for k, v in sorted(d.meta.items()))] for d in docs])
@@ -138,7 +141,8 @@ def cmd_knowledge(args: list[str], open_router) -> None:
         found = svc.search(ns.tenant, rag.SearchRequest(kb=pos[0], query=" ".join(pos[1:]), k=ns.k, mode=ns.mode,
                                                         filter=_pairs(ns.filter), rerank=ns.rerank))
         if ns.json:
-            return pj(found.to_dict())
+            pj(found.to_dict())
+            return
         for n in (found.degraded, found.rerank_note):
             if n:
                 note("note: " + n)
@@ -155,7 +159,8 @@ def cmd_knowledge(args: list[str], open_router) -> None:
             rewrite=False if ns.no_rewrite else None),
             on_token=(lambda s: print(s, end="", flush=True)) if streaming else None)
         if ns.json:
-            return pj(ans.to_dict())
+            pj(ans.to_dict())
+            return
         print("" if streaming else ans.answer)
         if ans.rewritten_query:
             note("searched for: " + ans.rewritten_query)

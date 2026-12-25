@@ -43,9 +43,8 @@ from .types import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .router import Router
+    from ._typing import Router
 
-MAX_HISTORY_TURNS = 50
 MAX_METADATA_PAIRS = 20
 
 

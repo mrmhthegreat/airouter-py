@@ -11,6 +11,7 @@ import threading
 from typing import TYPE_CHECKING, Optional
 
 from . import elevenlabs as el
+from .convert import mime_from_filename
 from .types import (
     DEFAULT_TENANT_ID,
     BadRequestError,
@@ -27,11 +28,13 @@ from .types import (
     TranscribeRequest,
     Voice,
     VoiceRecord,
+    served_by,
     truncate,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .router import Candidate, Router
+    from ._typing import Router
+    from .router_types import Candidate
 
 VOICE_CACHE_TTL = 300.0
 MAX_VOICE_SAMPLES = 25
@@ -41,7 +44,7 @@ VOICE_ID_RE = re.compile(r"^[A-Za-z0-9]{20}$")
 
 
 def is_elevenlabs(p: ProviderConfig) -> bool:
-    return "elevenlabs.io" in p.base_url
+    return served_by(p.base_url, "elevenlabs.io")
 
 
 class VoiceNotFoundError(ErrVoiceNotFound):
@@ -235,8 +238,7 @@ def call_speak_elevenlabs(r: "Router", p: ProviderConfig, req: SpeakRequest, fmt
 
 
 def call_transcribe_elevenlabs(r: "Router", p: ProviderConfig, req: TranscribeRequest) -> tuple[str, str]:
-    from .transcribe import _mime_from_filename
-    mime = req.mime_type or _mime_from_filename(req.filename)
+    mime = req.mime_type or mime_from_filename(req.filename)
     try:
         return el_client(r, p).transcribe(req.audio, req.filename, mime, p.model, req.language)
     except Exception as e:  # noqa: BLE001

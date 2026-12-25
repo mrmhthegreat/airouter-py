@@ -113,3 +113,21 @@ def pcm_to_wav(pcm: bytes, rate: int, channels: int, bits: int) -> bytes:
             + struct.pack("<H", 1) + struct.pack("<H", clamp16(channels)) + struct.pack("<I", clamp32(rate))
             + struct.pack("<I", clamp32(rate * channels * bits // 8)) + struct.pack("<H", clamp16(channels * bits // 8))
             + struct.pack("<H", clamp16(bits)) + b"data" + struct.pack("<I", clamp32(len(pcm))) + pcm)
+
+
+def mime_from_filename(name: str) -> str:
+    """The audio type a file name stands for."""
+    low = (name or "").lower()
+    if low.endswith(".mp3"):
+        return "audio/mpeg"
+    if low.endswith(".wav"):
+        return "audio/wav"
+    if low.endswith(".m4a"):
+        return "audio/mp4"
+    if low.endswith(".ogg"):
+        return "audio/ogg"
+    if low.endswith(".flac"):
+        return "audio/flac"
+    if low.endswith(".webm"):
+        return "audio/webm"
+    return "application/octet-stream"
