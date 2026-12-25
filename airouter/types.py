@@ -1,7 +1,6 @@
 """Public data shapes used across the airouter package.
 
-This is the Python port of ``pkg/types/types.go``. It defines provider
-configs, tenants, requests, responses and the error types returned by the
+Defines provider configs, tenants, requests, responses and the error types returned by the
 router. Keeping them in one small module lets ``store``, ``router``,
 ``preset`` and ``server`` share them without circular imports.
 """
@@ -9,9 +8,11 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import time
 from dataclasses import dataclass, field, asdict
-from typing import Any, Optional
+from datetime import datetime, timezone
+from typing import Any, Callable, Optional
 
 DEFAULT_TENANT_ID = "default"
 
@@ -63,10 +64,10 @@ class AirouterError(Exception):
 
 
 class ErrNoProviders(AirouterError):
-    """No enabled provider matches the request."""
+    """No enabled provider matches the request (HTTP 503). ``hint`` says what to set up."""
 
-    def __init__(self) -> None:
-        super().__init__("airouter: no enabled providers for this tenant")
+    def __init__(self, hint: str = "") -> None:
+        super().__init__("airouter: no enabled providers for this tenant" + (f": {hint}" if hint else ""))
 
 
 class ErrUnknownTenant(AirouterError):
@@ -101,6 +102,13 @@ class ErrNotFound(AirouterError):
         super().__init__("not found")
 
 
+class ErrConflict(AirouterError):
+    """The thing to create already exists (for example a tenant id)."""
+
+    def __init__(self, message: str = "") -> None:
+        super().__init__("airouter: already exists" + (f": {message}" if message else ""))
+
+
 class BadRequestError(AirouterError):
     """Every provider rejected the request itself (HTTP 400/413/422)."""
 
@@ -125,9 +133,9 @@ class ExhaustedError(AirouterError):
 class AllFailedError(AirouterError):
     """Providers were tried and each one failed (network error, bad response, ...)."""
 
-    def __init__(self, attempts: list["Attempt"]) -> None:
+    def __init__(self, attempts: list["Attempt"], message: str = "") -> None:
         parts = [f"{a.provider}: {a.error}" for a in attempts]
-        super().__init__("airouter: all providers failed: " + "; ".join(parts))
+        super().__init__(message or "airouter: all providers failed: " + "; ".join(parts))
         self.attempts = attempts
 
 
@@ -328,6 +336,8 @@ class Response:
     attempts: list[Attempt] = field(default_factory=list)
     id: str = ""  # history entry id ("" when history is off): GET /v1/history/{id}
     attachments: list[AttachmentResult] = field(default_factory=list)
+    # What earlier conversation was sent along (None when none was asked for).
+    context: Optional["ContextInfo"] = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -346,6 +356,50 @@ class Response:
             out["id"] = self.id
         if self.attachments:
             out["attachments"] = [a.to_dict() for a in self.attachments]
+        if self.context is not None:
+            out["context"] = self.context.to_dict()
+        return out
+
+
+@dataclass
+class ContextInfo:
+    """The earlier conversation that ``generate`` put in front of a request."""
+
+    mode: str = ""              # recent | summary
+    turns_sent: int = 0         # earlier turns sent word for word
+    turns_summarized: int = 0   # earlier turns that the summary stands for
+    summary_chars: int = 0
+    chars_used: int = 0         # characters of earlier conversation sent
+    limit: int = 0              # the budget that applied (Request.context_chars)
+    trimmed: bool = False       # some earlier turns were left out to fit the budget
+    new_summary: bool = False   # this request built or refreshed the summary
+    warning: str = ""           # e.g. the summary could not be refreshed, older turns were left out instead
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"mode": self.mode, "turns_sent": self.turns_sent,
+                               "chars_used": self.chars_used, "limit": self.limit}
+        for k in ("turns_summarized", "summary_chars", "trimmed", "new_summary", "warning"):
+            if getattr(self, k):
+                out[k] = getattr(self, k)
+        return out
+
+
+@dataclass
+class ContextSummary:
+    """The saved rolling summary of one conversation."""
+
+    tenant_id: str = ""
+    conversation_id: str = ""
+    text: str = ""
+    covers_until: str = ""  # history id of the newest turn the summary includes
+    turns: int = 0          # how many turns it stands for
+    updated_ns: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"tenant_id": self.tenant_id, "conversation_id": self.conversation_id,
+                               "summary": self.text, "turns": self.turns, "updated_at": _iso_ns(self.updated_ns)}
+        if self.covers_until:
+            out["covers_until"] = self.covers_until
         return out
 
 
@@ -371,11 +425,21 @@ class Request:
     history_turns: int = 0
     no_history: bool = False
     metadata: dict[str, str] = field(default_factory=dict)
+    # How earlier turns of the conversation are brought back (needs conversation_id and history on):
+    #   "" or "recent"  the last history_turns turns, as they were (oldest dropped when over context_chars)
+    #   "summary"       the last history_turns turns (default 6) word for word, everything older folded into
+    #                   a short rolling summary that is saved with the conversation, so a long chat can go on
+    context_mode: str = ""
+    context_chars: int = 0  # most characters of earlier conversation to send (default 60000, at most 400000)
+    # Called with each piece of the answer as it is generated (real streaming from providers that support
+    # it), at least once before generate() returns. Once a piece was delivered, a provider that then fails is
+    # NOT replaced by another one (the caller already has part of an answer). Not part of the JSON API.
+    on_token: Optional[Callable[[str], None]] = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k in ("tenant_id", "system", "prompt", "max_tokens", "provider", "strategy", "category",
-                  "attach_mode", "conversation_id", "history_turns"):
+                  "attach_mode", "conversation_id", "history_turns", "context_mode", "context_chars"):
             v = getattr(self, k)
             if v:
                 out[k] = v
@@ -508,7 +572,6 @@ class TranscribeResponse:
 class ProviderConfig:
     """One model on one provider. Every entry has its OWN limits.
 
-    Mirrors ``types.ProviderConfig`` from the Go source.
     """
 
     id: int = 0
@@ -547,7 +610,36 @@ class ProviderConfig:
     # Input-only seed
     used_today_hint: int = 0
 
-    # ---- helpers (mirror the Go methods) ----------------------------------
+    # ---- helpers ------------------------------------------------------------
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "ProviderConfig":
+        """Read a provider from JSON (API bodies, import files). Raises ``ValueError`` on wrong types."""
+        if not isinstance(d, dict):
+            raise ValueError("a provider must be a JSON object")
+        kw: dict[str, Any] = {}
+        for k in ("name", "tenant_id", "preset", "kind", "base_url", "api_key_env", "api_key", "model",
+                  "reset_tz", "category"):
+            v = d.get(k)
+            if v is None:
+                continue
+            if not isinstance(v, str):
+                raise ValueError(f"{k} must be text")
+            kw[k] = v
+        for k in ("id", "priority", "rpm", "rpd", "tpm", "ash", "asd", "workers", "used_today_hint"):
+            try:
+                kw[k] = int(d.get(k) or 0)
+            except (TypeError, ValueError):
+                raise ValueError(f"{k} must be a whole number") from None
+        for k in ("json_mode", "system_role"):
+            v = d.get(k)
+            if v is not None and not isinstance(v, bool):
+                raise ValueError(f"{k} must be true or false")
+            kw[k] = v
+        caps = d.get("caps") or []
+        if not isinstance(caps, list):
+            raise ValueError("caps must be a list")
+        return cls(disabled=bool(d.get("disabled", False)), caps=[str(c) for c in caps], **kw)
 
     def resolve_key(self) -> str:
         """Prefer the env var, fall back to the literal ``api_key``."""
@@ -941,17 +1033,18 @@ def _iso_ns(ns: int) -> str:
 
 def parse_iso(s: str) -> float:
     """Parse a RFC3339-ish timestamp into a unix epoch."""
-    s = s.strip()
+    s = (s or "").strip()
     if not s:
         return 0.0
-    if s.endswith("Z"):
-        s = s[:-1] + "+00:00"
+    iso = s[:-1] + "+00:00" if s.endswith(("Z", "z")) else s
+    iso = re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), iso)  # nanoseconds to microseconds
     try:
-        return time.mktime(time.strptime(s, "%Y-%m-%dT%H:%M:%S%z"))
-    except Exception:
+        d = datetime.fromisoformat(iso)
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+    except ValueError:
         try:
             return float(s)
-        except Exception:
+        except ValueError:
             return 0.0
 
 
@@ -979,6 +1072,9 @@ __all__ = [
     "ErrBadRequest",
     "ErrTimeout",
     "ErrNotFound",
+    "ErrConflict",
+    "ContextInfo",
+    "ContextSummary",
     "BadRequestError",
     "ExhaustedError",
     "AllFailedError",

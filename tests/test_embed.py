@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from airouter.types import BadRequestError, EmbedRequest, Tenant, TenantLimitError, AirouterError
+from airouter.types import AirouterError, BadRequestError, EmbedRequest, ErrNoProviders, Tenant, TenantLimitError
 from conftest import add_provider
 
 
@@ -59,7 +59,7 @@ def test_validation(make_router, mock, req, msg):
 def test_no_embed_provider_configured(make_router, mock):
     r = make_router()
     add_provider(r, mock)  # a text provider is not an embedding provider
-    with pytest.raises(RuntimeError, match="no embedding providers"):
+    with pytest.raises(ErrNoProviders, match="no embedding providers"):
         r.embed(EmbedRequest(texts=["x"]))
 
 

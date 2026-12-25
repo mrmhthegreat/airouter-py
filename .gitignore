@@ -60,13 +60,13 @@ coverage.xml
 *.db.key
 airouter.db*
 ai.db*
-data/
+/data/
 
 # Test artifacts.
 /tmp/
 
 # ---- Publishing artifacts ----
-# Build artifacts never belong in git — `publish.sh` regenerates them.
+# Build artifacts never belong in git.
 *.whl
 *.tar.gz
 SHA256SUMS

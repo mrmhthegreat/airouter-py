@@ -1,15 +1,17 @@
 """Admin operations: tenants, providers, bootstrap.
-
-Python port of ``pkg/router/admin.go``.
 """
 from __future__ import annotations
 
+import re
 import time
 
 from . import preset as _preset
 from .limiter import day_of
 from .store import new_api_key, hash_key
 from .types import (
+    CATEGORY_TEXT,
+    BadRequestError,
+    ErrConflict,
     ErrNotFound,
     ErrTenantDisabled,
     ErrUnauthorized,
@@ -19,17 +21,28 @@ from .types import (
 )
 
 
+TENANT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
 def create_tenant(r, t: Tenant) -> tuple[Tenant, str]:
     """Validate and store a new tenant; return ``(tenant, api_key_shown_once)``."""
-    if not (t.id or "").strip():
-        raise ValueError("tenant id is required")
+    t.id = (t.id or "").strip()
+    if not t.id:
+        raise BadRequestError("tenant id is required")
+    if not TENANT_ID_RE.fullmatch(t.id):
+        raise BadRequestError(f"tenant id {t.id!r} is not allowed: use letters, digits, '.', '_' or '-' "
+                              "(no spaces), start with a letter or digit, at most 64 characters")
+    if t.daily_request_limit < 0:
+        raise BadRequestError("daily limit cannot be negative")
+    if r.store.tenant_by_id(t.id) is not None:
+        raise ErrConflict(f"tenant {t.id!r} already exists (pick another id, or rotate its key)")
     if not t.tz:
         t.tz = "UTC"
     try:
         import zoneinfo
         zoneinfo.ZoneInfo(t.tz)
     except Exception as e:
-        raise ValueError(f"unknown tz {t.tz!r}") from e
+        raise BadRequestError(f"unknown tz {t.tz!r}") from e
     if not t.name:
         t.name = t.id
     key, h = new_api_key()
@@ -82,7 +95,7 @@ def set_provider_key(r, id: int, key: str) -> None:
     ps = r.store.list_providers()
     for p in ps:
         if p.id == id:
-            p.api_key = key
+            p.api_key, p.api_key_env = key, ""  # an environment variable would win over the new key
             return save_provider(r, p)
     raise ErrNotFound()
 
@@ -143,6 +156,57 @@ def set_disabled(r, id: int, disabled: bool) -> None:
                     pass
             r.refresh_providers()
             return
+    raise ErrNotFound()
+
+
+def add_shared_catalog(r, preset_name: str, api_key: str, models: list[str]) -> tuple[list[str], list[str]]:
+    """Add models of one preset (for example "groq") to the SHARED pool, which every tenant can use, with
+    the given API key stored encrypted. Pass no models to add the preset's text models. A model that is
+    already in the shared pool is skipped (change its key instead)."""
+    d = _preset.DEFINITIONS.get(preset_name)
+    if d is None:
+        raise BadRequestError(f"unknown provider {preset_name!r} (have: {', '.join(_preset.names())})")
+    api_key = (api_key or "").strip()
+    if not api_key and d.kind != "ollama":
+        raise BadRequestError(f"paste the API key for {preset_name}")
+    have = {p.name for p in r.store.list_providers() if not p.tenant_id}
+    want = dict.fromkeys(models)
+    added: list[str] = []
+    skipped: list[str] = []
+    for m in _preset.FREE_POOL:
+        if m.preset != preset_name or (m.category != CATEGORY_TEXT if not models else m.model not in want):
+            continue
+        want.pop(m.model, None)
+        cfg = m.to_provider_config()
+        cfg.tenant_id, cfg.api_key_env, cfg.api_key = "", "", api_key
+        if cfg.name in have:
+            skipped.append(f"{m.model}: already in the shared pool (use Set key to change its key)")
+            continue
+        try:
+            save_provider(r, cfg)
+        except Exception as e:  # noqa: BLE001
+            skipped.append(f"{m.model}: {e}")
+            continue
+        added.append(cfg.name)
+    skipped += [f"{m}: not in the catalog for {preset_name} (use Add your own model)" for m in want]
+    return added, skipped
+
+
+def update_provider_limits(r, id: int, l) -> None:
+    """Change limits, workers and priority of any provider. A ``None`` field is left as it is."""
+    for p in r.store.list_providers():
+        if p.id != id:
+            continue
+        for k in ("rpm", "rpd", "tpm", "workers", "priority"):
+            v = getattr(l, k)
+            if v is None:
+                continue
+            if v < 0:
+                raise BadRequestError("limits cannot be negative")
+            setattr(p, k, v)
+        p.workers = p.workers or 2
+        p.priority = p.priority or 100
+        return save_provider(r, p)
     raise ErrNotFound()
 
 
@@ -223,5 +287,7 @@ __all__ = [
     "delete_provider",
     "clear_pause",
     "set_disabled",
+    "add_shared_catalog",
+    "update_provider_limits",
     "bootstrap_providers_opts",
 ]

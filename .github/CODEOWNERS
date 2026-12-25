@@ -2,7 +2,6 @@
 #
 # Format: <pattern> <owner1> <owner2> ...
 # GitHub requests review from these people on any PR touching the pattern.
-# Replace @mrmhthegreat with your GitHub handle.
 
 # Default owner for everything not matched below.
 *                           @mrmhthegreat
@@ -13,4 +12,3 @@
 /airouter/router_tenantprov.py  @mrmhthegreat
 /SECURITY.md                @mrmhthegreat
 /.github/workflows/         @mrmhthegreat
-/publish.sh                 @mrmhthegreat

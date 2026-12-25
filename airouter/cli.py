@@ -1,8 +1,7 @@
 """airouter command-line interface.
 
-Python port of ``pkg/clicmd``. Every subcommand (ask, speak, transcribe,
-serve, provider, tenant, usage, presets, free-pool, bootstrap, ollama, me)
-is implemented as an argparse-based function. Run ``airouter --help`` for
+Every subcommand (ask, speak, transcribe, knowledge, serve, provider, tenant, usage, presets,
+free-pool, bootstrap, ollama, me) is implemented as an argparse-based function. Run ``airouter --help`` for
 the top-level usage.
 """
 from __future__ import annotations
@@ -34,6 +33,7 @@ Supports text chat, text-to-speech (TTS) and speech-to-text (STT).
   speak [flags] TEXT                   text → audio (WAV/mp3/opus; use -o to save to a file)
   transcribe [flags] FILE              audio file → text
   history list|show|rm|purge|conversations   saved requests and responses (prompts, answers, models)
+  knowledge create|list|add|docs|rm|search|ask|reindex   your documents as a knowledge base: ask questions, get cited answers
   voice list|clone|rm                  ElevenLabs voices: list, clone from recordings, delete
   serve [-addr :8080]                  run the HTTP API standalone
   provider add|list|rm|enable|disable|reset|set-key|limits|caps|discover|import   (add -tenant ID to act for one user)
@@ -63,7 +63,7 @@ def _db_default() -> str:
 
 
 def _open_router(db: str, policy: Optional[TenantPolicy] = None):
-    logf = lambda fmt, *a: print(f"[airouter] {fmt.format(*a)}", file=sys.stderr) if a else print(f"[airouter] {fmt}", file=sys.stderr)
+    logf = lambda fmt, *a: print("[airouter] " + (fmt % a if a else fmt), file=sys.stderr)  # noqa: E731
     st, _src = open_sqlite_store(db, logf)
     from .cli_ext import history_from_env
     o = Options(store=st, logf=logf, history=history_from_env())
@@ -288,7 +288,8 @@ def cmd_serve(args: list[str]) -> None:
     shown = "localhost" if host in ("0.0.0.0", "", "::") else host
     print(f"airouter listening on {ns.addr} (db: {ns.db})\n  web UI:        http://{shown}:{port}/\n"
           f"  OpenAI base:   http://{shown}:{port}/v1", file=sys.stderr)
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    # on Ctrl-C or SIGTERM, requests in progress get 10 seconds to finish
+    uvicorn.run(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=10)
 
 
 def cmd_provider(args: list[str]) -> None:
@@ -332,6 +333,7 @@ def cmd_provider(args: list[str]) -> None:
         p.add_argument("-priority", type=int, default=-1)
     elif sub == "set-key":
         p.add_argument("-key", default="")
+        p.add_argument("-key-stdin", action="store_true", help="read the new key from stdin (the default without -key)")
     ns, rest = p.parse_known_args(rest)
     r = _open_router(ns.db, TenantPolicy(allow_custom_base_url=True))
 
@@ -422,15 +424,15 @@ def cmd_provider(args: list[str]) -> None:
         opt = lambda v: None if v < 0 else v
         owner = ns.tenant
         if not owner:
-            for p in r.store.list_providers():
-                if p.id == id:
-                    owner = p.tenant_id
-        if not owner:
-            raise SystemExit("that model is shared; edit it with `provider import` or the admin API")
-        r.update_tenant_limits(owner, id, TenantLimits(
-            rpm=opt(ns.rpm), rpd=opt(ns.rpd), tpm=opt(ns.tpm),
-            workers=opt(ns.workers), priority=opt(ns.priority),
-        ))
+            for q in r.store.list_providers():
+                if q.id == id:
+                    owner = q.tenant_id
+        limits = TenantLimits(rpm=opt(ns.rpm), rpd=opt(ns.rpd), tpm=opt(ns.tpm), workers=opt(ns.workers),
+                              priority=opt(ns.priority))
+        if owner:
+            r.update_tenant_limits(owner, id, limits)
+        else:  # a shared model (or an unknown id, which is reported as not found)
+            r.update_provider_limits(id, limits)
         print(f"limits updated for provider #{id}")
 
     elif sub in ("rm", "reset", "enable", "disable"):
@@ -451,33 +453,28 @@ def cmd_provider(args: list[str]) -> None:
             raise SystemExit("usage: provider import [-tenant ID] providers.json")
         with open(rest[0], "r", encoding="utf-8") as f:
             data = _json.load(f)
-        providers_in = data["providers"] if isinstance(data, dict) else data
+        items = data.get("providers") if isinstance(data, dict) else data  # a bare list works too
+        if not items or not isinstance(items, list):
+            raise SystemExit(f'{rest[0]} has no providers: expected {{"providers":[ ... ]}} or a list')
+        configs = [ProviderConfig.from_dict(q) for q in items]
         if ns.tenant:
-            added, failed = r.import_tenant_providers(ns.tenant, [
-                ProviderConfig(
-                    name=p.get("name", ""), preset=p.get("preset", ""), model=p.get("model", ""),
-                    api_key=p.get("api_key", ""), base_url=p.get("base_url", ""), kind=p.get("kind", ""),
-                    priority=int(p.get("priority", 0) or 0), rpm=int(p.get("rpm", 0) or 0),
-                    rpd=int(p.get("rpd", 0) or 0), tpm=int(p.get("tpm", 0) or 0),
-                    workers=int(p.get("workers", 0) or 0),
-                ) for p in providers_in
-            ])
+            added, failed = r.import_tenant_providers(ns.tenant, configs)
             for n in added:
                 print("imported", n, "for tenant", ns.tenant)
             for n, why in failed.items():
                 print("skipped", n + ":", why, file=sys.stderr)
         else:
-            existing = {p.name: p.id for p in r.store.list_providers()}
-            for i, q in enumerate(providers_in):
-                cfg = ProviderConfig(
-                    name=q.get("name", ""), preset=q.get("preset", ""), model=q.get("model", ""),
-                    api_key=q.get("api_key", ""), base_url=q.get("base_url", ""), kind=q.get("kind", ""),
-                    tenant_id=q.get("tenant_id", ""), priority=int(q.get("priority", 0) or (i + 1) * 10),
-                    rpm=int(q.get("rpm", 0) or 0), rpd=int(q.get("rpd", 0) or 0),
-                    tpm=int(q.get("tpm", 0) or 0), workers=int(q.get("workers", 0) or 0),
-                )
-                if cfg.name in existing:
-                    cfg.id = existing[cfg.name]
+            existing = {(q.tenant_id, q.name): q for q in r.store.list_providers()}
+            for i, cfg in enumerate(configs, 1):
+                cfg.id = 0
+                cfg.priority = cfg.priority or i * 10
+                if not cfg.name and cfg.preset:
+                    cfg.name = f"{cfg.preset}-{cfg.model}"  # the name it would get, needed to find it below
+                old = existing.get((cfg.tenant_id, cfg.name))
+                if old is not None:
+                    cfg.id = old.id
+                    if not cfg.api_key and not cfg.api_key_env:  # an export has no keys: keep the stored one
+                        cfg.api_key, cfg.api_key_env = old.api_key, old.api_key_env
                 r.save_provider(cfg)
                 print(f"imported #{cfg.id} {cfg.name} ({cfg.model})")
     else:
@@ -664,8 +661,9 @@ def cmd_ollama(args: list[str]) -> None:
 
 def cmd_me(args: list[str]) -> None:
     """Self-service CLI for one tenant over HTTP. Talks to a running server with the tenant's own key."""
-    import urllib.request
     import urllib.error
+    import urllib.request
+    from urllib.parse import quote
 
     ME_USAGE = """usage: me [-url URL] [-key KEY] <command>
 
@@ -761,7 +759,7 @@ flags (before the command):
         except ValueError:
             print(out.decode("utf-8", "replace"))
     elif cmd == "catalog":
-        pretty(call("GET", "/v1/me/catalog"))
+        pretty(call("GET", "/v1/me/catalog" + (f"?preset={quote(sns.preset)}" if sns.preset else "")))
     elif cmd == "add":
         body = {}
         if sns.preset: body["preset"] = sns.preset
@@ -819,7 +817,7 @@ flags (before the command):
     elif cmd == "export":
         pretty(call("GET", "/v1/me/export"))
     elif cmd == "usage":
-        path = "/v1/me/usage" + (f"?day={sns.day}" if sns.day else "")
+        path = "/v1/me/usage" + (f"?day={quote(sns.day)}" if sns.day else "")
         pretty(call("GET", path))
     elif cmd == "update":
         body = {}
@@ -845,9 +843,9 @@ flags (before the command):
         pretty(call("POST", f"/v1/me/providers/{srest[0]}/discover"))
     elif cmd == "history":
         if len(srest) >= 2 and srest[0] == "show":
-            pretty(call("GET", f"/v1/history/{srest[1]}"))
+            pretty(call("GET", f"/v1/history/{quote(srest[1], safe='')}"))
         elif len(srest) >= 2 and srest[0] == "rm":
-            pretty(call("DELETE", f"/v1/history/{srest[1]}"))
+            pretty(call("DELETE", f"/v1/history/{quote(srest[1], safe='')}"))
         else:
             from urllib.parse import urlencode
             q = {"limit": sns.limit}
@@ -876,6 +874,11 @@ def cmd_voice(args: list[str]) -> None:
     _impl(args, _open_router, _print_error)
 
 
+def cmd_knowledge(args: list[str]) -> None:
+    from .cli_knowledge import cmd_knowledge as _impl
+    _impl(args, _open_router)
+
+
 def cmd_version(args: list[str]) -> None:
     from . import __version__
     print("airouter", __version__)
@@ -885,6 +888,7 @@ COMMANDS = {
     "ask": cmd_ask,
     "history": cmd_history,
     "voice": cmd_voice,
+    "knowledge": cmd_knowledge,
     "version": cmd_version,
     "speak": cmd_speak,
     "transcribe": cmd_transcribe,
@@ -913,6 +917,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     if handler is None:
         print(USAGE_TEXT)
         return 2
+    if cmd != "version":
+        from .dotenv import startup_env
+        startup_env(argv)  # load ./.env
     try:
         handler(rest)
     except SystemExit:

@@ -1,6 +1,6 @@
 """Text-to-speech routing.
 
-Python port of ``pkg/router/speak.go``. Synthesizes speech from text by
+Synthesizes speech from text by
 picking a TTS-capable provider (category=tts), sending the request, and
 failing over on errors — same failover shape as :meth:`Router.generate`.
 
@@ -23,7 +23,7 @@ from typing import Optional
 import requests
 
 from .convert import ensure_wav, maybe_convert
-from .limiter import KIND_BAD_REQUEST, day_of
+from .limiter import KIND_BAD_REQUEST, estimate_tokens
 from .ratelimit import parse_retry_after
 from .voices import VoiceNotFoundError, call_speak_elevenlabs, is_elevenlabs, voice_candidates
 from .types import (
@@ -31,7 +31,9 @@ from .types import (
     DEFAULT_TENANT_ID,
     Attempt,
     BadRequestError,
+    ErrNoProviders,
     ErrTenantDisabled,
+    ErrTimeout,
     ErrUnknownTenant,
     ExhaustedError,
     HTTPError,
@@ -203,7 +205,7 @@ def speak(r, req: SpeakRequest) -> SpeakResponse:
             raise cap_err
     cands = voice_candidates(r, req, cands)  # only providers that can really speak this voice
     if not cands:
-        raise RuntimeError("airouter: no TTS providers configured (run `airouter bootstrap -category tts`)")
+        raise ErrNoProviders("no TTS providers configured (run `airouter bootstrap -category tts`)")
 
     attempts: list[Attempt] = []
     failed: set[int] = set()
@@ -247,15 +249,14 @@ def speak(r, req: SpeakRequest) -> SpeakResponse:
             continue
 
         audio, ct, fmt, voice, err = _call_speak(r, picked.cfg, req)
-        picked.state.release(0)
+        # Speech providers do not report tokens. Book an estimate from the text, or every call would
+        # hold the default guess and a small TPM limit would allow one a minute.
+        tokens = estimate_tokens(req.text) if err is None else 0
+        picked.state.release(now, tokens)
         audio_secs = _estimate_tts_audio_seconds(req.text)
         if err is None and audio_secs > 0:
             picked.state.release_audio(audio_secs, r.now())
-        errs = 1 if err is not None else 0
-        try:
-            r.store.add_usage(req.tenant_id, picked.cfg.id, day_of(picked.cfg, now), 1, 0, errs)
-        except Exception:
-            pass
+        r._book_usage(tenant, picked.cfg, now, tokens, err is not None)
         if err is None:
             # The caller may want mp3 or opus while the provider returned WAV (needs ffmpeg; without
             # it the original audio is returned and SpeakResponse.format says what it really is).
@@ -273,7 +274,7 @@ def speak(r, req: SpeakRequest) -> SpeakResponse:
             )
             return out
         if now > start + r.request_timeout:
-            raise TimeoutError("airouter: request timed out")
+            raise ErrTimeout()
         if isinstance(err, VoiceNotFoundError):  # a wrong voice is the caller's mistake, not the provider's
             last_voice_err = err
             attempts.append(Attempt(provider=picked.cfg.name, error=str(err)))

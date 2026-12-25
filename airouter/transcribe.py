@@ -1,6 +1,6 @@
 """Speech-to-text routing.
 
-Python port of ``pkg/router/transcribe.go``. Converts speech (audio bytes)
+Converts speech (audio bytes)
 to text by picking an STT-capable provider (category=stt), sending the
 audio, and failing over on errors.
 
@@ -19,14 +19,16 @@ from typing import Optional
 
 import requests
 
-from .limiter import day_of, observe_rate_headers
+from .limiter import estimate_tokens, observe_rate_headers
 from .ratelimit import parse_retry_after
 from .types import (
     CATEGORY_STT,
     DEFAULT_TENANT_ID,
     Attempt,
     BadRequestError,
+    ErrNoProviders,
     ErrTenantDisabled,
+    ErrTimeout,
     ErrUnknownTenant,
     ExhaustedError,
     HTTPError,
@@ -152,10 +154,16 @@ def _call_transcribe_openai(r, p: ProviderConfig, req: TranscribeRequest):
 # ---------------------------------------------------------------------------
 
 
+def _gemini_root(p: ProviderConfig) -> str:
+    """The host part of a Gemini base URL. The presets end in ``/v1beta`` (or ``/v1beta/openai``), but
+    uploads live at ``/upload/v1beta``, so the version is added per call."""
+    return p.base_url.rstrip("/").removesuffix("/openai").removesuffix("/v1beta")
+
+
 def _gemini_upload_file(r, p: ProviderConfig, audio: bytes, mime: str, filename: str):
     """Upload raw audio bytes to Gemini's Files API; return ``(file_name, file_uri)``."""
     import json as _json
-    url = p.base_url + "/upload/v1beta/files?uploadType=multipart"
+    url = _gemini_root(p) + "/upload/v1beta/files?uploadType=multipart"
     boundary = f"-----airouter-gemini-{int(time.time() * 1e9)}"
     meta = _json.dumps({"file": {"display_name": filename}})
     body = (
@@ -169,7 +177,7 @@ def _gemini_upload_file(r, p: ProviderConfig, audio: bytes, mime: str, filename:
     if p.resolve_key():
         headers["x-goog-api-key"] = p.resolve_key()
     try:
-        resp = r.session.post(url, content=body, headers=headers, timeout=60)
+        resp = r.session.post(url, data=body, headers=headers, timeout=60)
     except requests.RequestException as e:
         return "", "", e
     data = resp.content
@@ -195,7 +203,7 @@ def _gemini_upload_file(r, p: ProviderConfig, audio: bytes, mime: str, filename:
 def _gemini_wait_for_file(r, p: ProviderConfig, file_name: str) -> Optional[Exception]:
     """Poll GET /v1beta/files/{name} until state == ACTIVE or FAILED."""
     import json as _json
-    url = p.base_url + "/v1beta/" + file_name
+    url = _gemini_root(p) + "/v1beta/" + file_name
     deadline = time.time() + 60
     headers = {}
     if p.resolve_key():
@@ -226,7 +234,7 @@ def _gemini_delete_file(r, p: ProviderConfig, file_name: str) -> None:
     """Best-effort cleanup of an uploaded file."""
     if not file_name:
         return
-    url = p.base_url + "/v1beta/" + file_name
+    url = _gemini_root(p) + "/v1beta/" + file_name
     headers = {}
     if p.resolve_key():
         headers["x-goog-api-key"] = p.resolve_key()
@@ -239,7 +247,7 @@ def _gemini_delete_file(r, p: ProviderConfig, file_name: str) -> None:
 def _gemini_transcribe_interactions(r, p: ProviderConfig, file_uri: str, req: TranscribeRequest):
     """POST the file URI to /v1beta/interactions and return the transcribed text."""
     import json as _json
-    url = p.base_url + "/v1beta/interactions"
+    url = _gemini_root(p) + "/v1beta/interactions"
     body: dict = {
         "model": "models/" + p.model,
         "input": [{"type": "file", "file_uri": file_uri}],
@@ -336,7 +344,7 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
             assert cap_err is not None
             raise cap_err
     if not cands:
-        raise RuntimeError("airouter: no STT providers configured (run `airouter bootstrap -category stt`)")
+        raise ErrNoProviders("no STT providers configured (run `airouter bootstrap -category stt`)")
 
     attempts: list[Attempt] = []
     failed: set[int] = set()
@@ -347,10 +355,12 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
         picked = None
         min_wait = float("inf")
         reasons: dict[str, str] = {}
+        remaining = 0
 
         for c in cands:
             if c.cfg.id in failed:
                 continue
+            remaining += 1
             if not c.cfg.has_key():
                 reasons[c.cfg.name] = f"no API key (set ${c.cfg.api_key_env})"
                 continue
@@ -363,6 +373,9 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
                 min_wait = wait
 
         if picked is None:
+            if remaining == 0 and attempts:  # every provider was tried and failed: say why
+                from .router import _all_failed
+                raise _all_failed(attempts)
             if (now + min_wait) > deadline or now > start + r.request_timeout:
                 if min_wait == float("inf"):
                     min_wait = 3600
@@ -371,15 +384,12 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
             continue
 
         text, lang, err = _call_transcribe(r, picked.cfg, req)
-        picked.state.release(0)
+        tokens = estimate_tokens(text) if err is None else 0  # not reported by the providers; see speak
+        picked.state.release(now, tokens)
         audio_secs = _estimate_stt_audio_seconds(req.audio, req.filename, req.mime_type)
         if err is None and audio_secs > 0:
             picked.state.release_audio(audio_secs, r.now())
-        errs = 1 if err is not None else 0
-        try:
-            r.store.add_usage(req.tenant_id, picked.cfg.id, day_of(picked.cfg, now), 1, 0, errs)
-        except Exception:
-            pass
+        r._book_usage(tenant, picked.cfg, now, tokens, err is not None)
         if err is None:
             out = TranscribeResponse(
                 own=bool(picked.cfg.tenant_id),
@@ -392,7 +402,7 @@ def transcribe(r, req: TranscribeRequest) -> TranscribeResponse:
             )
             return out
         if now > start + r.request_timeout:
-            raise TimeoutError("airouter: request timed out")
+            raise ErrTimeout()
         observe_rate_headers(
             headers=getattr(err, "headers", None), base_url=picked.cfg.base_url,
             state=picked.state, cfg=picked.cfg, now=now, store=r.store, logf=r.logf,

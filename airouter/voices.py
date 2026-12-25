@@ -1,7 +1,5 @@
 """ElevenLabs in the router: voice resolution, per-tenant voice privacy, cloning, and TTS/STT calls.
 
-Python port of ``pkg/router/elevenlabs.go`` and ``pkg/router/voices.go``.
-
 ElevenLabs is detected from the provider's base URL (``elevenlabs.io``), like Gemini, so no new
 provider "kind" is needed. Its voices live in an ElevenLabs *account* (one per provider/API key).
 Voices a tenant cloned are private to that tenant: other tenants neither see nor speak them.
@@ -18,6 +16,7 @@ from .types import (
     BadRequestError,
     CloneVoiceRequest,
     ErrConsentRequired,
+    ErrNoProviders,
     ErrTenantDisabled,
     ErrUnknownTenant,
     ErrVoiceCloneNotAllowed,
@@ -286,7 +285,7 @@ def list_voices(r: "Router", tenant_id: str = "", provider: str = "", search: st
     t = active_tenant(r, tenant_id)
     provs = el_providers(r, t.id, provider)
     if not provs:
-        raise RuntimeError("airouter: no ElevenLabs provider configured "
+        raise ErrNoProviders("no ElevenLabs provider configured "
                            "(provider add -preset elevenlabs -model eleven_multilingual_v2 -category tts)")
     recs = r.store.list_voices("")
     mine = {x.voice_id for x in recs if x.tenant_id == t.id}
@@ -346,7 +345,7 @@ def clone_voice(r: "Router", req: CloneVoiceRequest) -> Voice:
     if not provs:
         if own_only:
             raise ErrVoiceCloneNotAllowed()
-        raise RuntimeError("airouter: no ElevenLabs provider configured")
+        raise ErrNoProviders("no ElevenLabs provider configured")
     c = provs[0]
     try:
         res = el_client(r, c.cfg).clone_voice(el.CloneOptions(

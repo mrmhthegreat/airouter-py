@@ -5,7 +5,7 @@ help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 install:  ## Editable install with every extra
-	pip install -e ".[server,pdf,dev]"
+	pip install -e ".[server,dev]"
 
 ui-deps:  ## Install jsdom for the web UI smoke test
 	npm install --prefix tests/ui --no-audit --no-fund
@@ -17,10 +17,10 @@ cover:  ## Tests with a coverage report
 	pytest --cov --cov-report=term-missing
 
 lint:  ## Ruff
-	ruff check airouter tests
+	ruff check airouter tests examples
 
 fmt:  ## Apply ruff's safe fixes
-	ruff check airouter tests --fix
+	ruff check airouter tests examples --fix
 
 docs:  ## Rebuild docs/index.html and docs/openapi.json from docs/openapi.yaml
 	python docs/tools/build_docs.py

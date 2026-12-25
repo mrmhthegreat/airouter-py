@@ -1,15 +1,14 @@
 # Contributing
 
-Thanks for helping! This project aims to stay **API-compatible with the Go original**
-([mrmhthegreat/airouter](https://github.com/mrmhthegreat/airouter)): same HTTP endpoints and JSON shapes, same CLI flags,
-same SQLite schema. If you change behavior, check what the Go version does first.
+Thanks for helping! The HTTP endpoints and JSON shapes, the CLI flags and the SQLite schema are used by other programs:
+please add to them rather than change what is there.
 
 ## Set up
 
 ```bash
 git clone https://github.com/mrmhthegreat/airouter-py && cd airouter-py
 python -m venv .venv && source .venv/bin/activate
-make install          # pip install -e ".[server,pdf,dev]"
+make install          # pip install -e ".[server,dev]"
 make ui-deps          # optional: jsdom, for the web UI smoke test (needs Node 18+)
 make test             # the suite runs against a mock provider: no API keys, no network
 ```
@@ -43,18 +42,16 @@ the mock, call the router, assert on what the mock received. Real provider calls
 ```
 airouter/
   types.py            data shapes (Request, Response, Tenant, HistoryEntry, ...)
-  store.py            Store interface, MemoryStore, SQLStore (shared schema with Go), EncryptedStore
+  store.py            Store interface, MemoryStore, SQLStore (SQLite), EncryptedStore
   router.py           the Router: candidates, generate, failover loop, cap gate
   router_history.py   saving history, conversation context
+  router_context.py   summaries of long conversations
+  rag/                knowledge bases: reading files, chunks, search, answers
   attach.py, attach_encode.py, caps.py   attachments, wire formats, model capabilities
   speak.py, transcribe.py, embed.py, voices.py, elevenlabs.py, convert.py
-  server.py, server_ext.py   HTTP API (Starlette); blocking router calls run in worker threads
-  cli.py, cli_ext.py  command line
+  server.py, server_ext.py, server_rag.py   HTTP API (Starlette); blocking router calls run in worker threads
+  cli.py, cli_ext.py, cli_knowledge.py, dotenv.py   command line
   web/index.html      the web UI
 docs/                 guides, openapi.yaml, generated site
 tests/                pytest suite; tests/ui drives the web UI in jsdom
 ```
-
-## Releasing
-
-Maintainers: see [docs/RELEASING.md](docs/RELEASING.md).

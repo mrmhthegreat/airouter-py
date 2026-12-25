@@ -1,6 +1,6 @@
 """Serve the airouter HTTP API + web UI from a single command.
 
-Mirrors ``examples/python/manage.py`` (and the ``serve`` CLI subcommand).
+The same as ``airouter serve``, from your own program.
 
 Set your provider keys in the environment first, then run::
 

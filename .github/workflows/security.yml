@@ -1,16 +1,17 @@
 name: security
 
-# Runs dependency + source-code security scans on every push, PR, and weekly.
-# Failures are reported but do NOT block the build — they appear as annotations
-# on the commit / PR so you can fix them at your own pace. To make them
-# blocking, change `continue-on-error: false` below.
+# Scans dependencies and source code on every push, on pull requests and weekly. pip-audit and bandit report
+# what they find in the log without failing the run; CodeQL reports in the Security tab.
 
 on:
   push:
     branches: [main, master]
   pull_request:
   schedule:
-    - cron: "27 4 * * 1"   # weekly Monday scan for new CVEs in deps
+    - cron: "27 4 * * 1"
+
+permissions:
+  contents: read
 
 jobs:
   pip-audit:
@@ -21,14 +22,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install --upgrade pip pip-audit
-      - name: Audit dependencies for known CVEs
-        run: |
-          # Audit the project + optional [server] extra. pip-audit resolves
-          # the dependency tree from pyproject.toml and queries the PyPI
-          # advisory database + OSV.
-          pip-audit -v --strict --no-deps --require-hashes=false \
-            --desc .
+      - run: pip install --upgrade pip pip-audit ".[server]"
+      - name: Audit the installed dependencies for known vulnerabilities
+        run: pip-audit --desc --skip-editable
         continue-on-error: true
 
   bandit:
@@ -41,8 +37,6 @@ jobs:
           python-version: "3.12"
       - run: pip install --upgrade bandit
       - name: Scan airouter/ source for common Python security issues
-        # -r: recursive. -ll: low severity threshold (report everything).
-        # -i B101: skip assert-used (tests use asserts). Output SARIF + text.
         run: |
           bandit -r airouter -ll -i B101 \
             -f txt -o bandit-report.txt || true
@@ -67,11 +61,10 @@ jobs:
         language: [python]
     steps:
       - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
-          # Run the security-and-quality query suite for deeper checks.
           queries: security-and-quality
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"

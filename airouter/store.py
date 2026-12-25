@@ -1,6 +1,6 @@
 """Persistence layer for airouter.
 
-Python port of ``pkg/store``. Provides:
+Provides:
 
 * :class:`Store` — the persistence interface used by the router. Methods
   correspond to what the router actually needs (tenants, providers, pauses,
@@ -12,9 +12,9 @@ Python port of ``pkg/store``. Provides:
 * :class:`EncryptedStore` — wraps any store and transparently encrypts
   provider API keys at rest with AES-256-GCM.
 * :func:`new_api_key` / :func:`hash_key` / :func:`master_secret` — the
-  key-management helpers from ``secret.go``.
+  key-management helpers.
 
-How secrets are kept (mirrors the Go original):
+How secrets are kept:
 
 * Tenant API keys (``air_...``) are random 192-bit tokens. Only their SHA-256
   hash is stored; the key itself is shown once and cannot be recovered.
@@ -40,6 +40,7 @@ from typing import Optional
 from .types import (
     Attempt,
     AttachmentResult,
+    ContextSummary,
     ConversationSummary,
     ErrNotFound,
     HistoryDelete,
@@ -175,6 +176,23 @@ class Store(ABC):
     def set_provider_caps(self, id: int, caps: list[str], source: str) -> None:
         """Store a model's capabilities and where they came from."""
 
+    # Rolling summaries of long conversations. A Store of your own only needs them for context_mode "summary".
+    def get_context_summary(self, tenant_id: str, conversation_id: str) -> Optional[ContextSummary]:
+        """The saved summary of a conversation; None when there is none."""
+        return None
+
+    def save_context_summary(self, s: ContextSummary) -> None:
+        """Insert or replace the summary of a conversation."""
+        raise NotImplementedError("this store does not keep conversation summaries")
+
+    def delete_context_summary(self, tenant_id: str, conversation_id: str) -> None:
+        """Remove a conversation's summary (no error when there is none)."""
+
+    def sqlite(self) -> Optional[tuple[sqlite3.Connection, "threading.RLock"]]:
+        """The SQLite connection and its lock, so knowledge bases can live in the same file.
+        None when the store is not backed by SQLite."""
+        return None
+
     # ---- Voices ----------------------------------------------------------
     @abstractmethod
     def save_voice(self, v: VoiceRecord) -> None: ...
@@ -237,6 +255,22 @@ class MemoryStore(Store):
         self._pauses: dict[int, tuple[float, str]] = {}
         self._voices: dict[str, VoiceRecord] = {}
         self._history: list[HistoryEntry] = []
+        self._summaries: dict[tuple[str, str], ContextSummary] = {}
+
+    # context summaries
+    def get_context_summary(self, tenant_id: str, conversation_id: str) -> Optional[ContextSummary]:
+        with self._mu:
+            s = self._summaries.get((tenant_id, conversation_id))
+            return dataclasses.replace(s) if s else None
+
+    def save_context_summary(self, s: ContextSummary) -> None:
+        with self._mu:
+            self._summaries[(s.tenant_id, s.conversation_id)] = dataclasses.replace(
+                s, updated_ns=s.updated_ns or time.time_ns())
+
+    def delete_context_summary(self, tenant_id: str, conversation_id: str) -> None:
+        with self._mu:
+            self._summaries.pop((tenant_id, conversation_id), None)
 
     def update_tenant_cap(self, id: str, daily_limit: int, pool_only: bool, disabled: bool) -> None:
         with self._mu:
@@ -306,12 +340,18 @@ class MemoryStore(Store):
                 else:
                     kept.append(e)
             self._history = kept
+            for k, c in list(self._summaries.items()):  # a summary holds conversation text: it goes too
+                if c.tenant_id == tenant_id and (
+                        d.all or (d.conversation_id and c.conversation_id == d.conversation_id)
+                        or (d.before_ns and c.updated_ns < d.before_ns)):
+                    del self._summaries[k]
             return n
 
     def purge_history_before(self, ns: int) -> int:
         with self._mu:
             before = len(self._history)
             self._history = [e for e in self._history if e.created_ns >= ns]
+            self._summaries = {k: c for k, c in self._summaries.items() if c.updated_ns >= ns}
             return before - len(self._history)
 
     def list_conversations(self, tenant_id: str, limit: int = 0) -> list[ConversationSummary]:
@@ -531,6 +571,10 @@ CREATE TABLE IF NOT EXISTS history(
   data TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS history_tenant_time ON history(tenant_id, created_ns DESC);
 CREATE INDEX IF NOT EXISTS history_conv ON history(tenant_id, conversation_id, created_ns);
+CREATE TABLE IF NOT EXISTS context_summaries(
+  tenant_id TEXT NOT NULL, conversation_id TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '',
+  covers_until TEXT NOT NULL DEFAULT '', turns INTEGER NOT NULL DEFAULT 0, updated_ns INTEGER NOT NULL,
+  PRIMARY KEY(tenant_id, conversation_id));
 """
 
 _TENANT_COLS = "id,name,tz,daily_request_limit,pool_only_cap,disabled,created_at,no_history"
@@ -782,12 +826,48 @@ class SQLStore(Store):
         with self._mu:
             cur = self._db.execute(
                 "DELETE FROM history WHERE tenant_id=? AND (" + " OR ".join(conds) + ")", args)  # nosec B608
+            # A summary holds conversation text, so it goes with the conversation.
+            if d.all:
+                self._db.execute("DELETE FROM context_summaries WHERE tenant_id=?", (tenant_id,))
+            else:
+                if d.conversation_id:
+                    self._db.execute("DELETE FROM context_summaries WHERE tenant_id=? AND conversation_id=?",
+                                     (tenant_id, d.conversation_id))
+                if d.before_ns:
+                    self._db.execute("DELETE FROM context_summaries WHERE tenant_id=? AND updated_ns<?",
+                                     (tenant_id, d.before_ns))
             self._db.commit()
             return cur.rowcount
+
+    def get_context_summary(self, tenant_id: str, conversation_id: str) -> Optional[ContextSummary]:
+        with self._mu:
+            r = self._db.execute(
+                "SELECT summary, covers_until, turns, updated_ns FROM context_summaries "
+                "WHERE tenant_id=? AND conversation_id=?", (tenant_id, conversation_id)).fetchone()
+        return ContextSummary(tenant_id, conversation_id, r[0], r[1], r[2], r[3]) if r else None
+
+    def save_context_summary(self, s: ContextSummary) -> None:
+        with self._mu:
+            self._db.execute(
+                "INSERT INTO context_summaries(tenant_id, conversation_id, summary, covers_until, turns, updated_ns) "
+                "VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id, conversation_id) DO UPDATE SET summary=excluded.summary, "
+                "covers_until=excluded.covers_until, turns=excluded.turns, updated_ns=excluded.updated_ns",
+                (s.tenant_id, s.conversation_id, s.text, s.covers_until, s.turns, s.updated_ns or time.time_ns()))
+            self._db.commit()
+
+    def delete_context_summary(self, tenant_id: str, conversation_id: str) -> None:
+        with self._mu:
+            self._db.execute("DELETE FROM context_summaries WHERE tenant_id=? AND conversation_id=?",
+                             (tenant_id, conversation_id))
+            self._db.commit()
+
+    def sqlite(self) -> Optional[tuple[sqlite3.Connection, "threading.RLock"]]:
+        return self._db, self._mu
 
     def purge_history_before(self, ns: int) -> int:
         with self._mu:
             cur = self._db.execute("DELETE FROM history WHERE created_ns<?", (ns,))
+            self._db.execute("DELETE FROM context_summaries WHERE updated_ns<?", (ns,))
             self._db.commit()
             return cur.rowcount
 
@@ -1005,7 +1085,7 @@ def _aead_from_secret(secret: bytes):
     """Build an AES-256-GCM cipher from an arbitrary byte secret.
 
     The secret is stretched to an AES-256 key with SHA-256, salted with a
-    fixed domain string (same as the Go original).
+    fixed domain string.
     """
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     key = hashlib.sha256(b"airouter/provider-key/v1:" + secret).digest()
@@ -1030,13 +1110,14 @@ class EncryptedStore(Store):
         nonce = secrets.token_bytes(GCM_NONCE_SIZE)
         ct = self._aead.encrypt(nonce, plain.encode("utf-8"), None)
         import base64
-        return ENC_PREFIX + base64.b64encode(nonce + ct).decode("ascii")
+        return ENC_PREFIX + base64.b64encode(nonce + ct).decode("ascii").rstrip("=")
 
     def _open(self, stored: str) -> str:
         if not stored.startswith(ENC_PREFIX):
             return stored  # legacy plaintext; EncryptExisting will upgrade it
         import base64
-        raw = base64.b64decode(stored[len(ENC_PREFIX):])
+        b64 = stored[len(ENC_PREFIX):].rstrip("=")  # written without padding; older versions padded it
+        raw = base64.b64decode(b64 + "=" * (-len(b64) % 4))
         n = GCM_NONCE_SIZE
         if len(raw) < n:
             raise ValueError("store: corrupt encrypted provider key")
@@ -1103,7 +1184,18 @@ class EncryptedStore(Store):
     def tenant_day_usage(self, tenant_id: str, day: str) -> int:
         return self._inner.tenant_day_usage(tenant_id, day)
 
-    # ---- new in the Go-parity release: pure passthroughs ----------------
+    def get_context_summary(self, tenant_id: str, conversation_id: str) -> Optional[ContextSummary]:
+        return self._inner.get_context_summary(tenant_id, conversation_id)
+
+    def save_context_summary(self, s: ContextSummary) -> None:
+        return self._inner.save_context_summary(s)
+
+    def delete_context_summary(self, tenant_id: str, conversation_id: str) -> None:
+        return self._inner.delete_context_summary(tenant_id, conversation_id)
+
+    def sqlite(self) -> Optional[tuple[sqlite3.Connection, "threading.RLock"]]:
+        return self._inner.sqlite()
+
     def update_tenant_cap(self, id: str, daily_limit: int, pool_only: bool, disabled: bool) -> None:
         return self._inner.update_tenant_cap(id, daily_limit, pool_only, disabled)
 

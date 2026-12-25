@@ -1,7 +1,5 @@
 """Model capabilities: what each model can take (images, PDFs, audio) and how attachments are routed.
 
-Python port of ``pkg/router/caps.go``.
-
 A model without capabilities only gets text. Attachments go to models that can take
 them; PDFs and documents are read as text for the rest. Capabilities come from (best
 first): a person's manual setting, the provider's own API (Ollama, OpenRouter), a

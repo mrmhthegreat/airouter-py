@@ -1,6 +1,4 @@
 """Encode messages + attachments in each provider's wire format.
-
-Python port of ``pkg/router/attach_encode.go``.
 """
 from __future__ import annotations
 

@@ -1,8 +1,5 @@
 """Live in-memory state of one provider entry, plus the limiter that uses it.
 
-Python port of ``pkg/router/limiter.go`` and the error-classification half
-of ``pkg/router/errors.go``.
-
 The provider state holds:
 
 * a rolling 60-second window of request hits (for RPM/TPM);
@@ -41,7 +38,7 @@ KIND_TIMEOUT = "timeout"
 KIND_TRANSIENT = "transient"
 KIND_BAD_RESPONSE = "bad_response"
 
-# Tunables — mirror the Go constants.
+# Tunables.
 MAX_COOLDOWN = 5 * 60          # above this a 429 is treated as a daily limit
 BASE_BACKOFF = 20              # first transient failure (seconds)
 MAX_BACKOFF = 5 * 60           # backoff ceiling (seconds)
@@ -102,6 +99,7 @@ def _is_network_err(err: Exception) -> bool:
 class RequestHit:
     at: float
     tokens: int = 0
+    done: bool = False  # the response is in, so tokens is final
 
 
 @dataclass
@@ -188,16 +186,22 @@ class ProviderState:
         return self.learned_tpm or p.tpm
 
     # ---- slot release ----------------------------------------------------
-    def release(self, tokens: int) -> None:
+    def release(self, at: float, tokens: int) -> None:
         """Free the slot and book the real token usage once the response is in.
 
-        Pass ``tokens=0`` for TTS/STT (no text tokens to record).
+        ``at`` is the time ``_acquire`` was called with: it finds this request's own entry in the
+        window, so requests that finish out of order do not overwrite each other's count.
+        Pass ``tokens=0`` when the usage is unknown (the estimate then stays).
         """
         with self.mu:
             self.inflight -= 1
+            for h in self.hits:
+                if not h.done and h.at == at:
+                    h.done = True
+                    if tokens > 0:
+                        h.tokens = tokens
+                    break
             if tokens > 0:
-                if self.hits:
-                    self.hits[-1].tokens = tokens
                 self.tokens_today += tokens
                 if self.avg_tokens == 0:
                     self.avg_tokens = tokens
@@ -253,8 +257,9 @@ def until_reset(p: ProviderConfig, t: float) -> float:
     return (next_midnight - now).total_seconds()
 
 
-def _max_int(a: int, b: int) -> int:
-    return a if a > b else b
+def estimate_tokens(text: str) -> int:
+    """The usual rough guess of 4 characters per token, at least 1."""
+    return len(text or "") // 4 + 1
 
 
 # ---------------------------------------------------------------------------
@@ -272,7 +277,7 @@ def classify_failure(
 ) -> tuple[str, int]:
     """Turn an upstream failure into ``(kind, status)`` and apply the penalty.
 
-    Penalty rules (mirror the Go ``classify``):
+    Penalty rules:
 
     * 401 / 403 / 404 — pause 24h (key or model id is wrong)
     * 402            — pause 1h (out of credits / billing)
@@ -286,8 +291,7 @@ def classify_failure(
     """
     from .types import HTTPError
 
-    state.mu.acquire()
-    try:
+    with state.mu:
         # Non-HTTP errors (timeouts, network errors, BadResponseError).
         if not isinstance(err, HTTPError):
             if isinstance(err, BadResponseError):
@@ -367,19 +371,6 @@ def classify_failure(
         state.cool_until = now + _backoff(state.fail_streak)
         state.fail_streak += 1
         return KIND_TRANSIENT, status
-    finally:
-        # Persist long pauses so other processes / restarts respect them.
-        if state.dead_until > now:
-            try:
-                # The caller wires the store in — we expose the values and let
-                # the Router call SetPause if needed. We can't reach the store
-                # from here without creating a circular dep, so we mark the
-                # state and let the caller observe.
-                pass
-            finally:
-                state.mu.release()
-        else:
-            state.mu.release()
 
 
 def observe_rate_headers(
@@ -430,6 +421,7 @@ __all__ = [
     "day_of",
     "until_reset",
     "loc_for",
+    "estimate_tokens",
     "DEFAULT_TOKEN_GUESS",
     "DEFAULT_AUDIO_SEC_GUESS",
     "KIND_AUTH",

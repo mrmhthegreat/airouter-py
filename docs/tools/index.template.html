@@ -196,10 +196,10 @@ function render() {
   for (const [p, ops] of Object.entries(SPEC.paths)) for (const [m, op] of Object.entries(ops)) (byTag[op.tags[0]] ||= []).push([p, m, op]);
   let h = `<h1>airouter documentation</h1>
   <p>A Python library, CLI and server that routes your prompt across many <b>free-tier AI providers</b> (Groq, Gemini, Gemma, OpenRouter, Z.AI, Mistral, SambaNova, Ollama, any OpenAI-compatible URL) and <b>fails over automatically</b> when one hits a limit. It does text chat, text-to-speech and speech-to-text.</p>
-  <div class="grid"><div><b>HTTP API</b><br><span class="sum">Native and OpenAI-compatible endpoints</span><br><a href="#sec-native">Jump to endpoints</a></div><div><b>CLI</b><br><span class="sum">ask, speak, serve, provider, me …</span><br><a href="#sec-cli">Jump to commands</a></div><div><b>Swagger UI</b><br><span class="sum">Try the API in your browser</span><br><a href="swagger.html">Open Swagger</a></div><div><b>Hosting</b><br><span class="sum">Put these docs on GitHub Pages</span><br><a href="#sec-host">Read the guide</a></div></div>
+  <div class="grid"><div><b>HTTP API</b><br><span class="sum">Native and OpenAI-compatible endpoints</span><br><a href="#sec-native">Jump to endpoints</a></div><div><b>CLI</b><br><span class="sum">ask, speak, serve, provider, me …</span><br><a href="#sec-cli">Jump to commands</a></div><div><b>Swagger UI</b><br><span class="sum">Try the API in your browser</span><br><a href="swagger.html">Open Swagger</a></div><div><b>Hosting</b><br><span class="sum">Docker, a VPS, Fly.io</span><br><a href="#sec-host">Read the guide</a></div></div>
 
   <h2 id="sec-start">Quick start</h2>
-<pre><code>pip install "airouter-py[server]"        # add [pdf] to read PDFs as text without poppler
+<pre><code>pip install "airouter-py[server]"
 export GROQ_API_KEY=gsk_... GEMINI_API_KEY=...
 export AIROUTER_ADMIN_TOKEN=change-me AIROUTER_SECRET=$(openssl rand -hex 32)
 airouter bootstrap                        # import the free-pool models
@@ -208,7 +208,7 @@ airouter tenant add acme -limit 2000      # prints an API key (air_...) once
 airouter serve -addr :8080                # web UI at / , OpenAI API at /v1</code></pre>
   <p>Set the values below and every curl example on this page updates:</p>
   <div class="cfg"><label>Server URL<input id="cfg-base" value="${cfg.base}"></label><label>Tenant key<input id="cfg-key" value="${cfg.key}"></label><label>Admin token<input id="cfg-admin" value="${cfg.admin}"></label></div>
-  <div class="note"><b>Docs vs server:</b> this page is static. The API itself is the Python server you run (<code>airouter serve</code>), on your machine or a host. GitHub Pages cannot run it.</div>
+  <div class="note"><b>Docs vs server:</b> this page is static. The API itself is the Python server you run (<code>airouter serve</code>), on your machine or a host.</div>
 
   <h2 id="sec-auth">Authentication</h2>
   <table><tr><th>Who</th><th>Header</th><th>Value</th></tr>
@@ -234,12 +234,9 @@ airouter serve -addr :8080                # web UI at / , OpenAI API at /v1</cod
     h += `<h2 id="${id}">${title}</h2><p>${md(t.description)}</p>` + (byTag[tag]||[]).map(([p,m,o])=>opCard(p,m,o)).join('');
   }
   h += `<h2 id="sec-cli">CLI reference</h2><p>For <code>ask</code>, <code>speak</code>, <code>transcribe</code> put flags <b>before</b> the text or file; for <code>tenant</code>, <code>provider</code>, <code>voice</code>, <code>me</code> flags work before or after the id. Every command accepts <code>-db FILE</code> (default <code>$AIROUTER_DB</code> or <code>./airouter.db</code>) except <code>me</code>, which talks HTTP.</p>` + cliHtml();
-  h += `<h2 id="sec-host">Host these docs on GitHub Pages</h2>
-  <ol><li>Copy the <code>docs/</code> folder into your repo (already there if you cloned it) and push to <code>main</code>.</li>
-  <li>On GitHub: <b>Settings → Pages → Build and deployment → Source: Deploy from a branch</b>, branch <code>main</code>, folder <code>/docs</code>, Save.</li>
-  <li>After about a minute the site is live at <code>https://mrmhthegreat.github.io/airouter-py/</code> and Swagger at <code>/swagger.html</code>.</li></ol>
-  <p>Full guide, custom domain and the optional GitHub Actions deploy: see <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/HOSTING.md">HOSTING.md</a>. To host the actual <b>server</b> (Docker, Fly.io, Render, VPS) see the same file.</p>
-  <p>More guides on GitHub: <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/ATTACHMENTS.md">ATTACHMENTS.md</a> (images, PDFs, audio, documents; model capabilities), <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/HISTORY.md">HISTORY.md</a> (saved prompts and answers, conversations, privacy), <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/ELEVENLABS.md">ELEVENLABS.md</a> (voices, cloning, WhatsApp voice notes) and <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/EMBEDDING.md">EMBEDDING.md</a> (Go library, several processes on one SQLite file).</p><p class="sum">Free-tier limits change. Always re-check the provider console (<code>airouter free-pool</code> shows the <i>verified on</i> date).</p>`;
+  h += `<h2 id="sec-host">Host your own server</h2>
+  <p>Docker, a VPS with HTTPS, Fly.io and similar hosts: see <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/HOSTING.md">HOSTING.md</a>.</p>
+  <p>More guides on GitHub: <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/ATTACHMENTS.md">ATTACHMENTS.md</a> (images, PDFs, audio, documents; model capabilities), <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/HISTORY.md">HISTORY.md</a> (saved prompts and answers, conversations, privacy), <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/ELEVENLABS.md">ELEVENLABS.md</a> (voices, cloning, WhatsApp voice notes), <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/RAG.md">RAG.md</a> (knowledge bases) and <a href="https://github.com/mrmhthegreat/airouter-py/blob/main/docs/EMBEDDED_USAGE.md">EMBEDDED_USAGE.md</a> (Python library, several processes on one SQLite file).</p><p class="sum">Free-tier limits change. Always re-check the provider console (<code>airouter free-pool</code> shows the <i>verified on</i> date).</p>`;
   $('#main').innerHTML = h;
 
   let n = '';
@@ -247,7 +244,7 @@ airouter serve -addr :8080                # web UI at / , OpenAI API at /v1</cod
   for (const [tag, id, title] of secs) {
     n += `<h4>${title}</h4>` + (byTag[tag]||[]).map(([p,m,o]) => `<a href="#${(m+p).replace(/[^a-zA-Z0-9]+/g,'-')}" data-s="${esc((m+' '+p+' '+o.summary).toLowerCase())}"><span class="m ${m.toUpperCase()}" style="background:none;color:var(--${m==='get'?'get':m==='delete'?'del':m==='patch'?'patch':'post'})">${m.toUpperCase()}</span>${esc(p)}</a>`).join('');
   }
-  n += '<h4>CLI</h4>' + CLI.map(c=>`<a href="#cli-${c.name.replace(/\W+/g,'-')}" data-s="cli ${esc(c.name)}">${esc(c.name)}</a>`).join('') + '<h4>More</h4><a href="#sec-host">Host on GitHub Pages</a><a href="swagger.html">Swagger UI</a>';
+  n += '<h4>CLI</h4>' + CLI.map(c=>`<a href="#cli-${c.name.replace(/\W+/g,'-')}" data-s="cli ${esc(c.name)}">${esc(c.name)}</a>`).join('') + '<h4>More</h4><a href="#sec-host">Host your own server</a><a href="swagger.html">Swagger UI</a>';
   $('#navlinks').innerHTML = n;
   wire();
 }
@@ -267,7 +264,8 @@ function refreshCurl() {
   });
 }
 $('#menu').onclick = () => $('#nav').classList.toggle('open');
-$('#theme').onclick = () => { const r = document.documentElement; const dark = getComputedStyle(r).getPropertyValue('--bg').trim() === '#0f1318'; r.dataset.theme = dark ? 'light' : 'dark'; };
+$('#theme').onclick = () => { const r = document.documentElement; const dark = getComputedStyle(r).getPropertyValue('--bg').trim() === '#0f1318'; r.dataset.theme = dark ? 'light' : 'dark'; try{localStorage.setItem('airouter-theme', r.dataset.theme)}catch(e){} };
+try{const st=localStorage.getItem('airouter-theme'); if(st) document.documentElement.dataset.theme=st}catch(e){}
 render();
 </script>
 </body>

@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "airouter-py"
-version = "0.2.0"
-description = "Route prompts across free-tier AI providers (Groq, Gemini, OpenRouter, Z.AI, SambaNova, Ollama, ElevenLabs, any OpenAI-compatible URL) with automatic failover. Chat, images/PDF/audio attachments, TTS, STT, embeddings, saved history, multi-tenant server with a web admin UI. Python port of github.com/mrmhthegreat/airouter."
+version = "0.3.0"
+description = "Route prompts across free-tier AI providers (Groq, Gemini, OpenRouter, Z.AI, SambaNova, Ollama, ElevenLabs, any OpenAI-compatible URL) with automatic failover. Chat, attachments, knowledge bases (RAG) with cited answers, TTS, STT, embeddings, saved history, and a multi-tenant server with a web UI."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-authors = [{ name = "airouter-py contributors" }]
-keywords = ["llm", "openai", "groq", "gemini", "elevenlabs", "failover", "router", "tts", "stt", "embeddings", "multi-tenant", "free-tier", "openai-compatible"]
+authors = [{ name = "Hassaan Ahmad", email = "mrmhthegreat@gmail.com" }]
+keywords = ["llm", "openai", "groq", "gemini", "elevenlabs", "failover", "router", "tts", "stt", "embeddings", "rag", "knowledge-base", "multi-tenant", "free-tier", "openai-compatible"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -29,12 +29,16 @@ classifiers = [
 ]
 dependencies = [
     "requests>=2.28",
+    "urllib3>=1.26",
     "cryptography>=40",
+    "pypdf>=5",                                      # reads PDFs when poppler's pdftotext is not installed
+    "tzdata>=2024.1; sys_platform == 'win32'",       # Windows has no time zone database of its own
 ]
 
 [project.optional-dependencies]
-server = ["fastapi>=0.100", "uvicorn>=0.23", "starlette>=0.27", "python-multipart>=0.0.6"]
-pdf = ["pypdf>=4"]   # read PDFs as text without installing poppler's pdftotext
+server = ["fastapi>=0.100", "uvicorn>=0.23", "starlette>=0.27", "python-multipart>=0.0.6", "numpy>=1.24"]
+rag = ["numpy>=1.24"]   # much faster search in large knowledge bases (they work without it)
+pdf = []                # kept so that airouter-py[pdf] still installs; reading PDFs is now built in
 dev = ["pytest>=7", "pytest-cov>=5", "httpx>=0.24", "pyyaml>=6", "ruff>=0.6", "build>=1", "twine>=4"]
 
 [project.urls]
@@ -43,7 +47,6 @@ Source = "https://github.com/mrmhthegreat/airouter-py"
 Documentation = "https://mrmhthegreat.github.io/airouter-py/"
 Changelog = "https://github.com/mrmhthegreat/airouter-py/blob/main/CHANGELOG.md"
 "Bug Tracker" = "https://github.com/mrmhthegreat/airouter-py/issues"
-"Original (Go)" = "https://github.com/mrmhthegreat/airouter"
 
 [project.scripts]
 airouter = "airouter.cli:main"
@@ -52,7 +55,7 @@ airouter = "airouter.cli:main"
 include = ["airouter*"]
 
 [tool.setuptools.package-data]
-airouter = ["web/index.html", "py.typed"]
+airouter = ["web/index.html", "py.typed", "*.pyi"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

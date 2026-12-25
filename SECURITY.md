@@ -1,4 +1,4 @@
-# SECURITY.md — reporting security vulnerabilities in airouter-py
+# Security policy
 
 ## Reporting a vulnerability
 
@@ -6,7 +6,7 @@ If you discover a security vulnerability in **airouter-py**, please report
 it **privately** — do **not** open a public GitHub issue.
 
 Use GitHub's private vulnerability reporting (Security tab → *Report a vulnerability*); only the
-maintainers can see it:
+project owner can see it, or write to mrmhthegreat@gmail.com:
 
   <https://github.com/mrmhthegreat/airouter-py/security/advisories/new>
 
@@ -67,7 +67,8 @@ Out of scope (by design):
   read and delete its own entries; another tenant's id answers `404`. Opt out per request, per tenant or
   globally, and set a retention (`AIROUTER_HISTORY_RETENTION=90d`). See `docs/HISTORY.md`.
 * **Attachments never make the server fetch URLs.** Only `data:` URIs and uploaded bytes are accepted;
-  `http(s)` image URLs and `file_id` are refused. File type is detected from the bytes, not the name or
+  `http(s)` image URLs and `file_id` are refused. The one place where the server downloads an address is adding a web page to
+  a knowledge base: only public `http(s)` addresses, checked on the connection that is opened, and `AIROUTER_RAG_URLS=off` turns it off. File type is detected from the bytes, not the name or
   declared MIME type. Limits: 10 files, 20 MB each, 40 MB together; `pdftotext` runs with a 30-second
   limit and an 8 MB output cap.
 * **Voice cloning needs explicit consent** (`consent=true`) and, for tenants, their own ElevenLabs key

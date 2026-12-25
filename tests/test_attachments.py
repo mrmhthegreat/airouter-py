@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import io
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -280,3 +281,15 @@ def test_caller_messages_are_not_mutated(make_router, mock):
     assert [(m.role, m.content) for m in msgs] == [("system", "SYS"), ("user", "hello")]
     sent = mock.requests[0]["messages"]  # system folded into the user turn, JSON hint appended
     assert len(sent) == 1 and sent[0]["content"].startswith("SYS\n\nhello") and "valid JSON" in sent[0]["content"]
+
+
+@pytest.mark.parametrize("tool", ["pdftotext", "pypdf"])
+def test_pdf_attachment_as_text(tool, monkeypatch):
+    if tool == "pypdf":
+        monkeypatch.setattr(_attach.shutil, "which", lambda _name: None)
+    elif not _attach.shutil.which("pdftotext"):
+        pytest.skip("pdftotext is not installed")
+    data = (Path(__file__).parent / "data" / "reportlab.pdf").read_bytes()
+    assert "25 days" in _attach.pdf_to_text(data)
+    with pytest.raises(ValueError):
+        _attach.pdf_to_text(b"%PDF-1.4 broken")

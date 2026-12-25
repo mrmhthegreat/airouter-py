@@ -1,5 +1,5 @@
 // Drives the real web UI in jsdom against a live airouter server and prints a JSON report.
-// usage: node drive.js BASE_URL API_KEY_OR_ADMIN_TOKEN
+// usage: node drive.js BASE_URL API_KEY_OR_ADMIN_TOKEN [KNOWLEDGE_QUESTION]
 const { JSDOM, VirtualConsole } = require("jsdom");
 const [,, BASE, token] = process.argv;
 const errors = [];
@@ -13,6 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     runScripts: "dangerously", resources: "usable", pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.fetch = (u, o) => fetch(new URL(u, BASE), o);
+      w.TextDecoder = TextDecoder; w.AbortController = AbortController;
       w.sessionStorage.setItem("air_key", token);
       w.matchMedia = w.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
       w.HTMLElement.prototype.scrollIntoView = function () {};
@@ -37,9 +38,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   d.getElementById("send").click();
   await sleep(2000);
   out.chatLog = text("#log");
+  out.injected = d.querySelectorAll("#log img, #log script, #log iframe, #log [onerror], #log a[href^='javascript']").length;
+  out.formatted = ["strong", "li", ".codebox pre", "table td"].filter((q) => d.querySelector("#log .md " + q));
   out.chatErr = d.getElementById("chatErr").textContent;
   d.querySelector('nav [data-tab="history"]').click(); await sleep(900);
   out.historyAfterChat = text("#tab-history");
+  if (process.argv[4]) { // ask a knowledge base
+    d.querySelector('nav [data-tab="knowledge"]').click(); await sleep(900);
+    d.getElementById("kbQ").value = process.argv[4];
+    d.getElementById("kbGo").click(); await sleep(2000);
+    out.knowledge = text("#tab-knowledge"); out.cites = d.querySelectorAll("#kbOut .cite").length;
+  }
   out.errors = errors;
   console.log(JSON.stringify(out));
   process.exit(0);

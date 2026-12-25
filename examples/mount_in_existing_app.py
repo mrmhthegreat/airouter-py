@@ -37,10 +37,9 @@ from airouter.server import new_handler
 # new_handler() directly. If you only use Starlette (no FastAPI), the same
 # pattern works with Starlette.mount().
 try:
-    from fastapi import FastAPI
+    from fastapi import FastAPI, HTTPException
     _HAVE_FASTAPI = True
 except ImportError:  # pragma: no cover
-    from starlette.applications import Starlette as _StarletteApp  # type: ignore
     _HAVE_FASTAPI = False
 
 
@@ -97,6 +96,6 @@ if _HAVE_FASTAPI:
         # Auto-failover happens transparently inside c.chat().
         try:
             summary = c.chat(f"Summarize in one sentence: {text}")
-            return {"summary": summary, "provider_used": "auto"}
+            return {"summary": summary}
         except Exception as e:
-            return {"error": str(e)}, 500
+            raise HTTPException(status_code=502, detail=str(e)) from e
