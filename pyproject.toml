@@ -55,7 +55,7 @@ airouter = "airouter.cli:main"
 include = ["airouter*"]
 
 [tool.setuptools.package-data]
-airouter = ["web/index.html", "py.typed"]
+airouter = ["web/index.html", "py.typed", "*.pyi"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

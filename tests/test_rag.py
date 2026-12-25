@@ -157,7 +157,10 @@ def test_a_pdf_that_takes_too_long_is_stopped(monkeypatch):
         pdf.read_pdf((DATA / "guide.pdf").read_bytes())
 
 
-@pytest.mark.parametrize("name,mime", [("scan_jpeg.pdf", "image/jpeg"), ("scan_bw.pdf", "image/png")])
+@pytest.mark.parametrize("name,mime", [
+    ("scan_jpeg.pdf", "image/jpeg"),
+    pytest.param("scan_bw.pdf", "image/png", marks=pytest.mark.skipif(  # CCITT: the page has to be drawn
+        not shutil.which("pdftoppm"), reason="pdftoppm is not installed"))])
 def test_scans_are_read_with_a_vision_model(kb, name, mime):
     kb.brain.answer = "Invoice number 12345 for the printer"
     for p in kb.r.store.list_providers():
@@ -497,14 +500,21 @@ def web():
     s.server_close()
 
 
-def test_pages_are_added_by_address(kb, web, monkeypatch):
+def test_pages_are_added_by_address(kb, web):
     kb.fetch.allow_private = True
-    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")  # proxies from the environment are never used
     res = kb.ingest_url("default", "office-docs", web + "/r", rag.IngestOptions(meta={"d": "x"}))
     assert res.doc.name == "Help - Center.html" and res.doc.source == web + "/a" and res.doc.meta == {"d": "x"}
     assert kb.ingest_url("default", "office-docs", web + "/a", rag.IngestOptions(meta={"d": "y"})).replaced
     with pytest.raises(rag.NotFoundError):
         kb.ingest_url("default", "nope", web + "/a")
+
+
+def test_pages_are_never_fetched_through_a_proxy_from_the_environment(web, monkeypatch):
+    # Only the page itself is fetched here: calls to AI providers do use the proxy settings.
+    for k in ("no_proxy", "NO_PROXY"):  # would hide a mistake, since the test page is on this computer
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    assert F.fetch(rag.FetchOptions(allow_private=True), web + "/a").source == web + "/a"
 
 
 def test_page_errors(web, monkeypatch):

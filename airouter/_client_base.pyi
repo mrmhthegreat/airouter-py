@@ -1,0 +1,3 @@
+from .router import Router
+
+class ClientBase(Router): ...

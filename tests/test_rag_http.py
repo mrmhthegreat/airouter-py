@@ -40,8 +40,10 @@ def test_end_to_end(api):
     assert a["grounded"] and a["citations"][0]["file"] == "hr.md" and a["verified"]["passed"] is True
     doc = api.get("/v1/knowledge/office-docs/documents").json()["documents"][0]["id"]
     assert api.post("/v1/knowledge/office-docs/reindex").json()["dimensions"] == 9
-    assert api.delete(f"/v1/knowledge/office-docs/documents/{doc}").json() == {"deleted": True}
-    assert api.delete("/v1/knowledge/office-docs").json() == {"deleted": True}
+    gone = api.delete(f"/v1/knowledge/office-docs/documents/{doc}")
+    assert gone.json() == {"deleted": True}
+    gone = api.delete("/v1/knowledge/office-docs")
+    assert gone.json() == {"deleted": True}
     assert api.get("/v1/knowledge").json() == {"knowledge": []}
 
 

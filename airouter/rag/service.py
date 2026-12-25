@@ -583,7 +583,7 @@ def _quietly(fn: Callable[..., Any], *args: Any) -> None:
     try:
         fn(*args)
     except AirouterError:
-        pass
+        pass  # leftovers are harmless: search only returns chunks that are still in the store
 
 
 def parse_rerank(raw: Any, n: int) -> dict[int, float]:

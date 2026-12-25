@@ -50,7 +50,7 @@ def main() -> int:
         try:
             svc.create_kb("default", "Docs")
         except rag.ExistsError:
-            pass
+            pass  # created by an earlier run
 
         # 2. Add a file. The same content is not stored twice.
         name, data = "handbook.md", SAMPLE.encode()

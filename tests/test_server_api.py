@@ -280,7 +280,7 @@ def test_every_openapi_operation_is_served():
     import yaml
     from airouter.router import Options, new
     from airouter.store import MemoryStore
-    spec = yaml.safe_load((Path(__file__).parent.parent / "docs" / "openapi.yaml").read_text())
+    spec = yaml.safe_load((Path(__file__).parent.parent / "docs" / "openapi.yaml").read_text(encoding="utf-8"))
     app = srv.new_handler(new(Options(store=MemoryStore())), "adm")
     norm = lambda p: re.sub(r"\{[^}]+\}", "{}", p)  # noqa: E731
     have = {(m, norm(rt.path)) for rt in app.routes for m in (getattr(rt, "methods", None) or [])}

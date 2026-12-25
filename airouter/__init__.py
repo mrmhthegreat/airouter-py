@@ -22,7 +22,7 @@ Example::
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Optional
+from typing import Optional
 
 from .router import (
     HistoryOptions,
@@ -88,6 +88,7 @@ from .types import (
     TranscribeResponse,
 )
 from . import elevenlabs, preset
+from ._client_base import ClientBase
 
 __version__ = "0.3.0"
 
@@ -97,11 +98,7 @@ __version__ = "0.3.0"
 # ---------------------------------------------------------------------------
 
 
-# For editors and type checkers a Client has every Router method (they are attached in __init__).
-_ClientBase = Router if TYPE_CHECKING else object
-
-
-class Client(_ClientBase):
+class Client(ClientBase):
     """A :class:`Router` plus conveniences.
 
     Every :class:`Router` method (``generate``, ``speak``, ``transcribe``,
