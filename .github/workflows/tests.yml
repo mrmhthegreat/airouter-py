@@ -81,7 +81,7 @@ jobs:
           python tests/test_e2e_generate.py
           python tests/test_e2e_failover.py
           python tests/test_server_smoke.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.python-version == '3.12'
         with:
           name: coverage
